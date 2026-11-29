@@ -17,10 +17,60 @@ import {
 import { writeLog } from "@/src/lib/functions";
 
 // =====================================================================
-// 型定義
+// 型定義 & ユーティリティ
 // =====================================================================
 
 type CheckInMap = Record<string, string>; // name -> checkIn docId
+
+/**
+ * QRコードの読み取り値（チケット詳細URLまたは生チケットID）を解析する
+ */
+export function parseTicketQrData(qrData: string): { ticketId: string; groupSuffix: string | null; fullId: string } {
+  const trimmed = qrData.trim();
+  let ticketId = trimmed;
+  let groupSuffix: string | null = null;
+
+  // 1. URL形式の場合 (例: https://.../ticket-detail/TICKET_ID?g=1 や /ticket-detail/...)
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://") || trimmed.includes("/ticket-detail/") || trimmed.includes("/ticket/")) {
+    try {
+      const url = new URL(trimmed.startsWith("http") ? trimmed : `https://dummy.com${trimmed.startsWith("/") ? "" : "/"}${trimmed}`);
+
+      // クエリパラメータから優先的に取得
+      const qTicketId = url.searchParams.get("ticketId") || url.searchParams.get("id");
+      if (qTicketId) {
+        ticketId = qTicketId;
+      } else {
+        const pathSegments = url.pathname.split("/").filter(Boolean);
+        const detailIndex = pathSegments.findIndex((s) => s === "ticket-detail" || s === "ticket");
+        if (detailIndex !== -1 && pathSegments[detailIndex + 1]) {
+          ticketId = pathSegments[detailIndex + 1];
+        } else if (pathSegments.length > 0) {
+          ticketId = pathSegments[pathSegments.length - 1];
+        }
+      }
+
+      const gParam = url.searchParams.get("g") || url.searchParams.get("groupIdx") || url.searchParams.get("group");
+      if (gParam) {
+        groupSuffix = gParam;
+      }
+    } catch (e) {
+      console.warn("URL parse failed for QR data:", trimmed, e);
+    }
+  }
+
+  // 2. _g{N} サフィックスの抽出 (URLから抽出した ticketId に付いている場合、または生IDの場合)
+  const gIndex = ticketId.lastIndexOf("_g");
+  const underscoreCount = (ticketId.match(/_/g) || []).length;
+  if (underscoreCount >= 2 && gIndex !== -1) {
+    if (!groupSuffix) {
+      groupSuffix = ticketId.substring(gIndex + 2);
+    }
+    ticketId = ticketId.substring(0, gIndex);
+  }
+
+  const fullId = groupSuffix ? `${ticketId}_g${groupSuffix}` : ticketId;
+  return { ticketId, groupSuffix, fullId };
+}
 
 // =====================================================================
 // チェックインモーダル
@@ -402,19 +452,17 @@ export function TicketListClient({ initialLives, initialLiveId }: Props) {
   const doorCheckIns = checkIns.filter((c) => c.type === "door" && (!selectedLiveId || c.liveId === selectedLiveId));
 
   // --- チェックインモーダルを開く（0秒即時オープン・非ブロッキング） ---
-  const openCheckInModal = (fullId: string) => {
-    let ticketId = fullId;
-    let groupSuffix: string | null = null;
+  const openCheckInModal = (fullIdOrUrl: string) => {
+    let resolvedTicketId = fullIdOrUrl;
     try {
-      const gIndex = fullId.lastIndexOf("_g");
-      const underscoreCount = (fullId.match(/_/g) || []).length;
+      const { ticketId: parsedTicketId, groupSuffix } = parseTicketQrData(fullIdOrUrl);
+      resolvedTicketId = parsedTicketId;
 
-      if (underscoreCount >= 2 && gIndex !== -1) {
-        ticketId = fullId.substring(0, gIndex);
-        groupSuffix = fullId.substring(gIndex + 2);
+      // チケットIDまたは予約番号でチケットを検索
+      let ticket = tickets.find((t) => t.id === parsedTicketId);
+      if (!ticket) {
+        ticket = tickets.find((t) => t.reservationNo && t.reservationNo.toLowerCase() === parsedTicketId.toLowerCase());
       }
-
-      const ticket = tickets.find((t) => t.id === ticketId);
       if (!ticket) throw new Error("Ticket not found");
 
       // 手元にある既存の checkIns から即座にチェックインマップを構築（非同期リクエストを待たずに0msで開く）
@@ -488,7 +536,7 @@ export function TicketListClient({ initialLives, initialLiveId }: Props) {
       })();
     } catch (e) {
       console.error(e);
-      void writeLog({ dataId: ticketId, action: "チケット詳細取得", status: "error", errorDetail: { message: (e as Error).message } });
+      void writeLog({ dataId: resolvedTicketId, action: "チケット詳細取得", status: "error", errorDetail: { message: (e as Error).message } });
       void showDialog("チケット情報の取得に失敗しました", true);
     }
   };
@@ -568,17 +616,25 @@ export function TicketListClient({ initialLives, initialLiveId }: Props) {
     }
   };
 
-  // --- QR検出 ---
-  const handleQrDetected = (fullId: string) => {
+  // --- QR検出（チケットURLまたはIDに対応） ---
+  const handleQrDetected = (qrData: string) => {
     setQrModalOpen(false);
-    const underscoreCount = (fullId.match(/_/g) || []).length;
-    const gIndex = fullId.lastIndexOf("_g");
-    const baseId = underscoreCount >= 2 && gIndex !== -1 ? fullId.substring(0, gIndex) : fullId;
-    const exists = tickets.some((t) => t.id === baseId);
-    if (exists) {
-      setTimeout(() => openCheckInModal(fullId), 300);
+    const { ticketId, groupSuffix, fullId } = parseTicketQrData(qrData);
+
+    // チケットIDまたは予約番号で照合
+    const matchedTicket = tickets.find(
+      (t) => t.id === ticketId || (t.reservationNo && t.reservationNo.toLowerCase() === ticketId.toLowerCase())
+    );
+
+    if (matchedTicket) {
+      // 照合できたチケットIDとグループ番号を元にモーダルを開く
+      const resolvedFullId = groupSuffix ? `${matchedTicket.id}_g${groupSuffix}` : matchedTicket.id;
+      setTimeout(() => openCheckInModal(resolvedFullId), 150);
     } else {
-      showDialog("該当する予約が見つかりません", true);
+      showDialog(
+        `該当する予約が見つかりません\n(読取内容: ${qrData.length > 50 ? qrData.slice(0, 50) + "..." : qrData})`,
+        true
+      );
     }
   };
 
