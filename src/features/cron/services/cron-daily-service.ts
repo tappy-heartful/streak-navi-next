@@ -17,6 +17,29 @@ const STUDIO_TYPE_ID = "fiUBTSW4SEGBfQlcisGh";
 const STUDIO_CATEGORY_ID = "YgrT3vCEkoYC88ZDFeWo";
 const STUDIO_ITEM_ID = "CvkhOp2UV0chRO4dlbL8";
 
+/**
+ * yyyy.MM.dd 文字列に指定日数を加減算して yyyy.MM.dd 文字列を返す
+ */
+export function offsetDateString(dateStr: string, offsetDays: number): string {
+  const [y, m, d] = dateStr.split(".").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d + offsetDays));
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  return `${year}.${month}.${day}`;
+}
+
+/**
+ * 2つの yyyy.MM.dd 文字列の経過日数 (dateStrA - dateStrB) を計算する
+ */
+export function diffDaysBetween(dateStrA: string, dateStrB: string): number {
+  const [y1, m1, d1] = dateStrA.split(".").map(Number);
+  const [y2, m2, d2] = dateStrB.split(".").map(Number);
+  const t1 = Date.UTC(y1, m1 - 1, d1);
+  const t2 = Date.UTC(y2, m2 - 1, d2);
+  return Math.round((t1 - t2) / (1000 * 60 * 60 * 24));
+}
+
 export interface DailyCronResult {
   success: boolean;
   timestamp: string;
@@ -34,8 +57,9 @@ export interface DailyCronResult {
  * 日次定期通知タスク一括実行（朝/昼）
  */
 export async function runDailyCronTasks(isForce = false): Promise<DailyCronResult> {
-  const nowJst = getJSTDate();
-  const todayStr = format(nowJst, "yyyy.MM.dd");
+  const now = new Date();
+  const nowJst = getJSTDate(now);
+  const todayStr = format(now, "yyyy.MM.dd");
   const logs: string[] = [];
   const log = (msg: string) => {
     console.log(`[DailyCron] ${msg}`);
@@ -43,6 +67,10 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
   };
 
   log(`日次定期通知処理を開始します (基準日: ${todayStr}, isForce: ${isForce})`);
+
+  if (!process.env.LINE_GROUP_ID || !process.env.LINE_GROUP_ACCESS_TOKEN) {
+    log("⚠️ 警告: LINE_GROUP_ID または LINE_GROUP_ACCESS_TOKEN が未設定です。全体グループ宛て通知は送信されません。");
+  }
 
   let autoNoticeCount = 0;
   let seasonNoticeSent = false;
@@ -70,7 +98,7 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
   // 3. 昨日行われたイベントの経費申請・旅費補助案内 (全体LINE)
   try {
     log("--- 3. 昨日イベントの経費・旅費補助案内処理開始 ---");
-    yesterdayEventNoticeCount = await execYesterdayEventNotice(nowJst, isForce, log);
+    yesterdayEventNoticeCount = await execYesterdayEventNotice(todayStr, isForce, log);
   } catch (err: any) {
     log(`❌ execYesterdayEventNotice エラー: ${err.message}`);
   }
@@ -86,7 +114,7 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
   // 5. 旅費補助未提出リマインド (個別LINE)
   try {
     log("--- 5. 旅費補助未提出リマインド処理開始 ---");
-    travelSubsidyNoticeCount = await execPendingTravelSubsidyNotification(nowJst, isForce, log);
+    travelSubsidyNoticeCount = await execPendingTravelSubsidyNotification(todayStr, isForce, log);
   } catch (err: any) {
     log(`❌ execPendingTravelSubsidyNotification エラー: ${err.message}`);
   }
@@ -94,7 +122,7 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
   // 6. 会計精算未入金・受取証跡リマインド (個別LINE) ★共通計算ロジック使用
   try {
     log("--- 6. 会計精算リマインド処理開始 ---");
-    accountingRemindCount = await execAccountingRemindNotification(nowJst, isForce, log);
+    accountingRemindCount = await execAccountingRemindNotification(todayStr, isForce, log);
   } catch (err: any) {
     log(`❌ execAccountingRemindNotification エラー: ${err.message}`);
   }
@@ -148,10 +176,8 @@ async function execAutoNotification(todayStr: string, isForce: boolean, log: (m:
     // 設定から対象日付マップを構築
     const targetDateMap: Record<string, string[]> = {};
     settings.forEach(s => {
-      const targetDate = new Date(todayStr.replace(/\./g, "/"));
       const offset = s.beforeAfter === "before" ? Number(s.days || 0) : -Number(s.days || 0);
-      targetDate.setDate(targetDate.getDate() + offset);
-      const dStr = format(targetDate, "yyyy.MM.dd");
+      const dStr = offsetDateString(todayStr, offset);
       if (!targetDateMap[dStr]) targetDateMap[dStr] = [];
       targetDateMap[dStr].push(s.message);
     });
@@ -184,6 +210,8 @@ async function execAutoNotification(todayStr: string, isForce: boolean, log: (m:
           if (messageId) {
             sentCount++;
             log(`[全体案内] 送信完了: ${colName}/${docId} (${title})`);
+          } else {
+            log(`⚠️ [全体案内] 送信スキップ/失敗: ${colName}/${docId} (${title}) - LINE_GROUP_ID やトークンをご確認ください`);
           }
         }
       }
@@ -298,21 +326,23 @@ async function execSeasonSettlementNotice(nowJst: Date, isForce: boolean, log: (
     log(`[シーズン清算案内] 送信完了: ${seasonId}`);
     return true;
   }
+  log(`⚠️ [シーズン清算案内] 送信失敗またはスキップ: ${seasonId} - LINE_GROUP_ID やトークンをご確認ください`);
   return false;
 }
 
 /**
  * 3. 昨日行われたイベントの経費申請・旅費補助案内 (全体LINE)
  */
-async function execYesterdayEventNotice(nowJst: Date, isForce: boolean, log: (m: string) => void): Promise<number> {
-  const yesterday = new Date(nowJst.getTime());
-  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-  const yesterdayStr = format(yesterday, "yyyy.MM.dd");
+async function execYesterdayEventNotice(todayStr: string, isForce: boolean, log: (m: string) => void): Promise<number> {
+  const yesterdayStr = offsetDateString(todayStr, -1);
+  log(`[昨日イベント案内] 検索基準日(昨日): ${yesterdayStr}`);
 
   const eventsSnap = await adminDb.collection("events").get();
   const yesterdayEvents = eventsSnap.docs
     .map(d => ({ id: d.id, ...d.data() } as any))
     .filter(e => isForce || e.date === yesterdayStr);
+
+  log(`[昨日イベント案内] 該当イベント候補: ${yesterdayEvents.length}件`);
 
   let sentCount = 0;
   for (const event of yesterdayEvents) {
@@ -369,6 +399,8 @@ async function execYesterdayEventNotice(nowJst: Date, isForce: boolean, log: (m:
     if (messageId) {
       sentCount++;
       log(`[昨日イベント案内] 送信完了: ${eventTitle}`);
+    } else {
+      log(`⚠️ [昨日イベント案内] 送信失敗またはスキップ: ${eventTitle} - LINE_GROUP_ID やトークンをご確認ください`);
     }
   }
 
@@ -395,9 +427,7 @@ async function execTodoDeadlineNotification(todayStr: string, isForce: boolean, 
 
   const getElapsedDays = (targetDateStr: string): number | null => {
     try {
-      const today = new Date(todayStr.replace(/\./g, "/"));
-      const target = new Date(targetDateStr.replace(/\./g, "/"));
-      return Math.floor((today.getTime() - target.getTime()) / (1000 * 60 * 60 * 24));
+      return diffDaysBetween(todayStr, targetDateStr);
     } catch {
       return null;
     }
@@ -487,14 +517,13 @@ async function execTodoDeadlineNotification(todayStr: string, isForce: boolean, 
 /**
  * 5. 旅費補助未提出リマインド (個別LINE)
  */
-async function execPendingTravelSubsidyNotification(nowJst: Date, isForce: boolean, log: (m: string) => void): Promise<number> {
+async function execPendingTravelSubsidyNotification(todayStr: string, isForce: boolean, log: (m: string) => void): Promise<number> {
   const eventsSnap = await adminDb.collection("events").get();
   const pastEvents = eventsSnap.docs
     .map(d => ({ id: d.id, ...d.data() } as any))
     .filter(e => {
       if (!e.date) return false;
-      const eDate = new Date(e.date.replace(/\./g, "/"));
-      const diffDays = Math.floor((nowJst.getTime() - eDate.getTime()) / (1000 * 60 * 60 * 24));
+      const diffDays = diffDaysBetween(todayStr, e.date);
       return isForce || (diffDays > 0 && diffDays % REMIND_INTERVAL_DAYS === 0);
     });
 
@@ -597,7 +626,7 @@ async function execPendingTravelSubsidyNotification(nowJst: Date, isForce: boole
 /**
  * 6. 会計精算未入金・受取証跡リマインド (個別LINE) ★共通計算ロジック＋金額・送金担当者付き！
  */
-async function execAccountingRemindNotification(nowJst: Date, isForce: boolean, log: (m: string) => void): Promise<number> {
+async function execAccountingRemindNotification(todayStr: string, isForce: boolean, log: (m: string) => void): Promise<number> {
   const seasonsSnap = await adminDb.collection("accountingSeasons").get();
   if (seasonsSnap.empty) return 0;
 
@@ -615,8 +644,7 @@ async function execAccountingRemindNotification(nowJst: Date, isForce: boolean, 
     const endDateStr = s.endDate || period?.end;
     if (!endDateStr || !period) continue;
 
-    const endDate = new Date(endDateStr.replace(/\./g, "/"));
-    const diffDays = Math.floor((nowJst.getTime() - endDate.getTime()) / (1000 * 60 * 60 * 24));
+    const diffDays = diffDaysBetween(todayStr, endDateStr);
 
     // 終了日を過ぎており、7日ごとのサイクル または isForce
     if (!isForce && (diffDays <= 0 || diffDays % REMIND_INTERVAL_DAYS !== 0)) {
