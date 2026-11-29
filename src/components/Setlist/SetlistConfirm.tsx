@@ -138,6 +138,8 @@ export function SetlistConfirm({ setlist, scoresMap }: Props) {
         scoreId={selectedScore?.id}
         files={selectedScore?.files}
         legacyScoreUrl={selectedScore?.scoreUrl}
+        referenceTrack={selectedScore?.referenceTrack}
+        youtubeId={selectedScore?.youtubeId}
       />
     </div>
   );

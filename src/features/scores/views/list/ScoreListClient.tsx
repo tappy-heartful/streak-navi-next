@@ -122,6 +122,8 @@ export function ScoreListClient({ initialData }: Props) {
         scoreId={selectedScoreForModal?.id}
         files={selectedScoreForModal?.files}
         legacyScoreUrl={selectedScoreForModal?.scoreUrl}
+        referenceTrack={selectedScoreForModal?.referenceTrack}
+        youtubeId={selectedScoreForModal?.youtubeId}
       />
     </>
   );

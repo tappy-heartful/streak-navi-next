@@ -1,11 +1,11 @@
 "use client";
 
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useState, useRef, useMemo } from "react";
 import { ScoreFile } from "@/src/lib/firestore/types";
 import { useAuth } from "@/src/contexts/AuthContext";
 import { recordScoreDownloadLog } from "@/src/features/scores/api/score-client-service";
 import { getScoreSignedUrl } from "@/src/features/scores/api/score-signed-url-action";
-import { showSpinner, hideSpinner, showDialog } from "@/src/lib/functions";
+import { showSpinner, hideSpinner, showDialog, extractYouTubeId } from "@/src/lib/functions";
 import { ScoreDownloadConsentModal } from "./ScoreDownloadConsentModal";
 import styles from "./ScoreFileListModal.module.css";
 
@@ -16,6 +16,8 @@ interface ScoreFileListModalProps {
   scoreId?: string;
   files?: ScoreFile[];
   legacyScoreUrl?: string;
+  referenceTrack?: string;
+  youtubeId?: string;
 }
 
 function getFileIconInfo(fileName: string) {
@@ -55,11 +57,26 @@ export function ScoreFileListModal({
   scoreId,
   files,
   legacyScoreUrl,
+  referenceTrack,
+  youtubeId,
 }: ScoreFileListModalProps) {
   const { user } = useAuth();
   const [pendingFile, setPendingFile] = useState<ScoreFile | null>(null);
   const [prefetchedUrl, setPrefetchedUrl] = useState<string | null>(null);
   const prefetchPromiseRef = useRef<Promise<string> | null>(null);
+
+  // YouTube ID 抽出
+  const resolvedYoutubeId = useMemo(() => {
+    if (youtubeId) {
+      const id = extractYouTubeId(youtubeId);
+      if (id && id.length === 11) return id;
+    }
+    if (referenceTrack) {
+      const id = extractYouTubeId(referenceTrack);
+      if (id && id.length === 11) return id;
+    }
+    return "";
+  }, [youtubeId, referenceTrack]);
 
   // ESCキーで閉じる
   useEffect(() => {
@@ -271,6 +288,35 @@ export function ScoreFileListModal({
               </div>
             )}
           </div>
+
+          {resolvedYoutubeId && (
+            <div className={styles.videoSection}>
+              <div className={styles.videoHeader}>
+                <div className={styles.videoTitle}>
+                  <i className={`fa-brands fa-youtube ${styles.youtubeIcon}`} />
+                  <span>参考音源</span>
+                </div>
+                <a
+                  href={`https://www.youtube.com/watch?v=${resolvedYoutubeId}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.videoExternalLink}
+                >
+                  <span>YouTubeで開く</span>
+                  <i className="fa-solid fa-arrow-up-right-from-square" />
+                </a>
+              </div>
+              <div className={styles.videoWrapper}>
+                <iframe
+                  src={`https://www.youtube.com/embed/${resolvedYoutubeId}?playsinline=1`}
+                  title={`${title} 参考音源`}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                  className={styles.videoIframe}
+                />
+              </div>
+            </div>
+          )}
 
           <div className={styles.modalFooter}>
             <button type="button" className={styles.closeButton} onClick={onClose}>

@@ -196,6 +196,8 @@ export function ScoreConfirmClient({
         scoreId={scoreId}
         files={scoreData.files}
         legacyScoreUrl={scoreData.scoreUrl}
+        referenceTrack={scoreData.referenceTrack}
+        youtubeId={scoreData.youtubeId}
       />
     </BaseLayout>
   );
