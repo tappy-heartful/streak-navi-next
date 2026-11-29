@@ -49,9 +49,18 @@ function CheckInModal({
   const [checkedNames, setCheckedNames] = useState<Set<string>>(
     () => new Set(Object.keys(state.currentCheckedMap))
   );
+  const isDirtyRef = useRef(false);
   const [saving, setSaving] = useState(false);
 
+  // バックグラウンドで最新データが取得された際、未編集なら最新状態を同期反映
+  useEffect(() => {
+    if (!isDirtyRef.current) {
+      setCheckedNames(new Set(Object.keys(state.currentCheckedMap)));
+    }
+  }, [state.currentCheckedMap]);
+
   const toggle = (name: string) => {
+    isDirtyRef.current = true;
     setCheckedNames((prev) => {
       const next = new Set(prev);
       next.has(name) ? next.delete(name) : next.add(name);
@@ -392,9 +401,8 @@ export function TicketListClient({ initialLives, initialLiveId }: Props) {
 
   const doorCheckIns = checkIns.filter((c) => c.type === "door" && (!selectedLiveId || c.liveId === selectedLiveId));
 
-  // --- チェックインモーダルを開く ---
-  const openCheckInModal = async (fullId: string) => {
-    showSpinner();
+  // --- チェックインモーダルを開く（0秒即時オープン・非ブロッキング） ---
+  const openCheckInModal = (fullId: string) => {
     let ticketId = fullId;
     let groupSuffix: string | null = null;
     try {
@@ -409,10 +417,12 @@ export function TicketListClient({ initialLives, initialLiveId }: Props) {
       const ticket = tickets.find((t) => t.id === ticketId);
       if (!ticket) throw new Error("Ticket not found");
 
-      const currentCheckIns = await fetchCheckInsByTicketId(ticket.id);
+      // 手元にある既存の checkIns から即座にチェックインマップを構築（非同期リクエストを待たずに0msで開く）
       const currentCheckedMap: CheckInMap = {};
-      currentCheckIns.forEach((c) => {
-        if (c.name) currentCheckedMap[c.name] = c.id;
+      checkIns.forEach((c) => {
+        if (c.ticketId === ticket.id && c.name) {
+          currentCheckedMap[c.name] = c.id;
+        }
       });
 
       let targets: CheckInTarget[] = [];
@@ -442,20 +452,44 @@ export function TicketListClient({ initialLives, initialLiveId }: Props) {
           .forEach((name) => targets.push({ name, type: "同行者" }));
       }
 
-      hideSpinner();
+      // タップと同時に即座にモーダルを表示
       setCheckInModalState({
         ticket,
-        live: initialLives.find(l => l.id === selectedLiveId),
+        live: initialLives.find((l) => l.id === selectedLiveId),
         groupSuffix,
         displayNo,
         targets,
         currentCheckedMap,
       });
+
+      // バックグラウンドで最新チェックイン状態を確認（UIはブロックしない・最大3秒タイムアウト）
+      void (async () => {
+        try {
+          const fetchPromise = fetchCheckInsByTicketId(ticket.id);
+          const timeoutPromise = new Promise<LiveCheckIn[]>((_, reject) =>
+            setTimeout(() => reject(new Error("Timeout")), 3000)
+          );
+          const latestCheckIns = await Promise.race([fetchPromise, timeoutPromise]);
+          const latestCheckedMap: CheckInMap = {};
+          latestCheckIns.forEach((c) => {
+            if (c.name) latestCheckedMap[c.name] = c.id;
+          });
+
+          setCheckInModalState((prev) => {
+            if (!prev || prev.ticket.id !== ticket.id) return prev;
+            return {
+              ...prev,
+              currentCheckedMap: latestCheckedMap,
+            };
+          });
+        } catch {
+          // タイムアウトやネットワークエラーでも手元のデータで既に開いているため問題なし
+        }
+      })();
     } catch (e) {
-      hideSpinner();
       console.error(e);
-      await writeLog({ dataId: ticketId, action: "チケット詳細取得", status: "error", errorDetail: { message: (e as Error).message } });
-      await showDialog("チケット情報の取得に失敗しました", true);
+      void writeLog({ dataId: ticketId, action: "チケット詳細取得", status: "error", errorDetail: { message: (e as Error).message } });
+      void showDialog("チケット情報の取得に失敗しました", true);
     }
   };
 
