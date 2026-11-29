@@ -291,6 +291,21 @@ export function ScoreFileListModal({
 
           {resolvedYoutubeId && (
             <div className={styles.videoSection}>
+              <div className={styles.videoHeader}>
+                <div className={styles.videoTitle}>
+                  <i className={`fa-brands fa-youtube ${styles.youtubeIcon}`} />
+                  <span>参考音源</span>
+                </div>
+                <a
+                  href={`https://www.youtube.com/watch?v=${resolvedYoutubeId}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.videoExternalLink}
+                >
+                  <span>YouTubeで開く</span>
+                  <i className="fa-solid fa-arrow-up-right-from-square" />
+                </a>
+              </div>
               <div className={styles.videoWrapper}>
                 <iframe
                   src={`https://www.youtube.com/embed/${resolvedYoutubeId}?playsinline=1`}
