@@ -611,7 +611,7 @@ const CalendarSection = memo(({ data }: { data: { events: FirestoreEvent[], vote
     const cells = [];
     const firstDayIndex = new Date(year, month, 1).getDay();
     const daysInCurrentMonth = new Date(year, month + 1, 0).getDate();
-    
+
     const prevMonth = month === 0 ? 11 : month - 1;
     const prevYear = month === 0 ? year - 1 : year;
     const daysInPrevMonth = new Date(prevYear, prevMonth + 1, 0).getDate();
@@ -702,7 +702,7 @@ const CalendarSection = memo(({ data }: { data: { events: FirestoreEvent[], vote
         const hasResponded = !!(myAttendanceAnswers[e.id] || myAdjustEventIds.has(e.id));
         const isCreatedByMe = e.createdBy === uid;
         const isFutureOrToday = e.date ? e.date >= todayStr : (e.candidateDates?.some(d => d >= todayStr) ?? false);
-        
+
         let show = false;
         if (isCreatedByMe) {
           show = true;
@@ -748,7 +748,7 @@ const CalendarSection = memo(({ data }: { data: { events: FirestoreEvent[], vote
         const hasResponded = myAdjustEventIds.has(e.id);
         const isCreatedByMe = e.createdBy === uid;
         const isActive = e.acceptStartDate <= todayStr && todayStr <= e.acceptEndDate;
-        
+
         const show = isCreatedByMe || hasResponded || isActive;
         if (!show) return;
       }
@@ -783,7 +783,7 @@ const CalendarSection = memo(({ data }: { data: { events: FirestoreEvent[], vote
         const hasResponded = myVoteIds.has(v.id);
         const isCreatedByMe = v.createdBy === uid;
         const isActive = v.acceptStartDate <= todayStr && todayStr <= v.acceptEndDate;
-        
+
         const show = isCreatedByMe || hasResponded || isActive;
         if (!show) return;
       }
@@ -817,7 +817,7 @@ const CalendarSection = memo(({ data }: { data: { events: FirestoreEvent[], vote
         const hasResponded = myCallIds.has(c.id);
         const isCreatedByMe = c.createdBy === uid;
         const isActive = c.acceptStartDate <= todayStr && todayStr <= c.acceptEndDate;
-        
+
         const show = isCreatedByMe || hasResponded || isActive;
         if (!show) return;
       }
@@ -908,14 +908,14 @@ const CalendarSection = memo(({ data }: { data: { events: FirestoreEvent[], vote
           <div className={styles.filterGroup}>
             <span className={styles.filterLabel}>表示対象:</span>
             <div className={styles.toggleButtonGroup}>
-              <button 
+              <button
                 type="button"
                 className={`${styles.filterButton} ${scopeFilter === 'all' ? styles.activeScope : ''}`}
                 onClick={() => setScopeFilter('all')}
               >
                 全体
               </button>
-              <button 
+              <button
                 type="button"
                 className={`${styles.filterButton} ${scopeFilter === 'my' ? styles.activeScope : ''}`}
                 onClick={() => setScopeFilter('my')}
@@ -924,7 +924,7 @@ const CalendarSection = memo(({ data }: { data: { events: FirestoreEvent[], vote
               </button>
             </div>
           </div>
-          
+
           <div className={styles.legendGroup}>
             <span className={`${styles.legendItem} ${styles.legendEvent}`}><i className="fa-solid fa-calendar-days" /> イベント</span>
             <span className={`${styles.legendItem} ${styles.legendScheduleAdjust}`}><i className="fa-solid fa-calendar-days" /> 日程調整</span>
@@ -954,7 +954,7 @@ const CalendarSection = memo(({ data }: { data: { events: FirestoreEvent[], vote
           {gridCells.map((cell, idx) => {
             const items = getItemsForDay(cell.year, cell.month, cell.dayNum);
             const isToday = todayYear === cell.year && todayMonth === cell.month && todayDay === cell.dayNum;
-            
+
             const cellDayOfWeek = idx % 7; // 0 = Sunday, 6 = Saturday
             const dateStr = `${cell.year}-${String(cell.month + 1).padStart(2, "0")}-${String(cell.dayNum).padStart(2, "0")}`;
             const isHoliday = !!holidays[dateStr];
@@ -1015,7 +1015,7 @@ const CalendarSection = memo(({ data }: { data: { events: FirestoreEvent[], vote
                     } else if (item.type === 'event') {
                       const hasResponded = !!myAttendanceAnswers[item.id];
                       const isAbsent = hasResponded && (myAttendanceAnswers[item.id].statusName.includes("欠席") || myAttendanceAnswers[item.id].statusName === "欠" || myAttendanceAnswers[item.id].statusName === "Absent");
-                      
+
                       if (isAbsent) {
                         pillClass = styles.eventAbsent; // グレーアウト
                       } else {
@@ -1176,7 +1176,7 @@ export function HomePageClient({ initialData }: { initialData: InitialData }) {
 
   const myIncompleteTodos = useMemo(() => {
     if (!userData || !initialData.calendarData?.issues) return [];
-    
+
     return initialData.calendarData.issues
       .filter((issue) => {
         // Must be uncompleted
