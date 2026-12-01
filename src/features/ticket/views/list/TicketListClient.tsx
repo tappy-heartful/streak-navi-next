@@ -616,25 +616,17 @@ export function TicketListClient({ initialLives, initialLiveId }: Props) {
     }
   };
 
-  // --- QR検出（チケットURLまたはIDに対応） ---
-  const handleQrDetected = (qrData: string) => {
+  // --- QR検出 ---
+  const handleQrDetected = (fullId: string) => {
     setQrModalOpen(false);
-    const { ticketId, groupSuffix, fullId } = parseTicketQrData(qrData);
-
-    // チケットIDまたは予約番号で照合
-    const matchedTicket = tickets.find(
-      (t) => t.id === ticketId || (t.reservationNo && t.reservationNo.toLowerCase() === ticketId.toLowerCase())
-    );
-
-    if (matchedTicket) {
-      // 照合できたチケットIDとグループ番号を元にモーダルを開く
-      const resolvedFullId = groupSuffix ? `${matchedTicket.id}_g${groupSuffix}` : matchedTicket.id;
-      setTimeout(() => openCheckInModal(resolvedFullId), 150);
+    const underscoreCount = (fullId.match(/_/g) || []).length;
+    const gIndex = fullId.lastIndexOf("_g");
+    const baseId = underscoreCount >= 2 && gIndex !== -1 ? fullId.substring(0, gIndex) : fullId;
+    const exists = tickets.some((t) => t.id === baseId);
+    if (exists) {
+      setTimeout(() => openCheckInModal(fullId), 300);
     } else {
-      showDialog(
-        `該当する予約が見つかりません\n(読取内容: ${qrData.length > 50 ? qrData.slice(0, 50) + "..." : qrData})`,
-        true
-      );
+      showDialog("該当する予約が見つかりません", true);
     }
   };
 
