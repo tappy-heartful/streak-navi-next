@@ -7,7 +7,8 @@ import { useAuth } from "@/src/contexts/AuthContext";
 import * as utils from "@/src/lib/functions";
 import styles from "./home.module.css";
 import { BaseLayout } from "@/src/components/Layout/BaseLayout";
-import type { Announcement, Score, BlueNote, Media, Event as FirestoreEvent, Vote, Call, Issue, Board, Section } from "@/src/lib/firestore/types";
+import type { Announcement, Score, BlueNote, Media, Event as FirestoreEvent, Vote, Call, Issue, Board, Section, Recording } from "@/src/lib/firestore/types";
+import { getRecordingCategoryLabel } from "@/src/features/recording/lib/recording-search-engine";
 import { YouTubePlayer } from "@/src/components/Common/YouTubePlayer";
 import { InstagramEmbed } from "@/src/components/InstagramEmbed";
 import { getPersonalSettlementSummaryAction } from "@/src/features/accounting/api/accounting-server-actions";
@@ -197,7 +198,7 @@ const MenuSectionList = memo(({ isAdmin, isLineLogAdmin }: { isAdmin: boolean; i
   <main className="container">
     <h3><i className="fa-solid fa-bars" style={{ marginRight: "0.5rem" }} />メニュー</h3>
     <div className={styles.menuList}>
-      <MenuSection title="演奏メニュー" items={[{ h: "/score", l: "fa-solid fa-music 譜面", c: "perfMenu" }, { h: "/event", l: "fa-solid fa-calendar-days イベント", c: "perfMenu" }, { h: "/assign", l: "fa-solid fa-people-group 譜割り", c: "perfMenu" }]} />
+      <MenuSection title="演奏メニュー" items={[{ h: "/score", l: "fa-solid fa-music 譜面", c: "perfMenu" }, { h: "/event", l: "fa-solid fa-calendar-days イベント", c: "perfMenu" }, { h: "/assign", l: "fa-solid fa-people-group 譜割り", c: "perfMenu" }, { h: "/recording", l: "fa-solid fa-microphone-lines 録音・録画", c: "perfMenu" }]} />
       <MenuSection title="活動メニュー" items={[{ h: "/call", l: "fa-solid fa-bullhorn 曲募集", c: "actMenu" }, { h: "/vote", l: "fa-solid fa-check-to-slot 曲投票", c: "actMenu" }, { h: "/studio", l: "fa-solid fa-location-dot スタジオ", c: "actMenu" }]} />
       <MenuSection title="アプリメニュー" items={[
         { h: "/user", l: "fa-solid fa-users ユーザ", c: "appMenu" },
@@ -218,6 +219,101 @@ const MenuSectionList = memo(({ isAdmin, isLineLogAdmin }: { isAdmin: boolean; i
   </main>
 ));
 MenuSectionList.displayName = "MenuSectionList";
+
+const RecordingSection = memo(({ recordings }: { recordings: Recording[] }) => {
+  const getCategoryBadgeClass = (category: Recording["category"]) => {
+    switch (category) {
+      case "audio":
+        return styles.recordingBadgeAudio;
+      case "video":
+        return styles.recordingBadgeVideo;
+      default:
+        return styles.recordingBadgeOther;
+    }
+  };
+
+  return (
+    <main className="container">
+      <div className={styles.recordingContainer}>
+        <div className={styles.recordingHeader}>
+          <h3>
+            <i className={`fa-solid fa-microphone-lines ${styles.recordingHeaderIcon}`} />
+            新着録音・録画
+          </h3>
+          <Link prefetch={false} href="/recording/edit?mode=new" className={styles.recordingQuickAddBtn}>
+            <i className="fa-solid fa-plus" /> 登録
+          </Link>
+        </div>
+        <div className={styles.recordingCard}>
+          {recordings.length > 0 ? (
+            <ul className={styles.recordingList}>
+              {recordings.map((r) => {
+                const fileCount = r.files?.length || 0;
+                const ytCount = r.youtubeUrls?.length || 0;
+                const linkCount = r.links?.length || 0;
+
+                return (
+                  <li key={r.id}>
+                    <Link
+                      prefetch={false}
+                      href={`/recording/confirm?recordingId=${r.id}`}
+                      className={styles.recordingItem}
+                    >
+                      <div className={styles.recordingItemContent}>
+                        <div className={styles.recordingTitleRow}>
+                          <span className={`${styles.recordingBadge} ${getCategoryBadgeClass(r.category)}`}>
+                            {getRecordingCategoryLabel(r.category)}
+                          </span>
+                          <span className={styles.recordingItemTitle}>{r.title || "無題"}</span>
+                        </div>
+                        <div className={styles.recordingItemMeta}>
+                          {r.date && (
+                            <span className={styles.recordingMetaItem}>
+                              <i className="fa-regular fa-calendar" /> {r.date}
+                            </span>
+                          )}
+                          <span className={styles.recordingMetaItem}>
+                            <i className="fa-solid fa-user" /> {r.createdByName || "メンバー"}
+                          </span>
+                          <div className={styles.recordingSourceChips}>
+                            {fileCount > 0 && (
+                              <span className={styles.recordingChipFile}>
+                                <i className="fa-solid fa-file-audio" /> {fileCount}
+                              </span>
+                            )}
+                            {ytCount > 0 && (
+                              <span className={styles.recordingChipYoutube}>
+                                <i className="fa-brands fa-youtube" /> {ytCount}
+                              </span>
+                            )}
+                            {linkCount > 0 && (
+                              <span className={styles.recordingChipLink}>
+                                <i className="fa-solid fa-link" /> {linkCount}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <i className={`fa-solid fa-chevron-right ${styles.recordingChevron}`} />
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <div className={styles.recordingEmpty}>
+              録音・録画はまだ登録されていません🍀
+            </div>
+          )}
+        </div>
+        <div className={styles.recordingFooterLink}>
+          <Link prefetch={false} href="/recording" className={styles.recordingMoreLink}>もっと見る</Link>
+        </div>
+      </div>
+    </main>
+  );
+});
+RecordingSection.displayName = "RecordingSection";
 
 const BoardSection = memo(({ boards, sections }: { boards: Board[]; sections: Section[] }) => {
   const sectionMap = useMemo(() => {
@@ -1026,6 +1122,7 @@ type InitialData = {
     calls: Call[];
     issues: Issue[];
   };
+  recordings?: Recording[];
   boards?: Board[];
   sections?: Section[];
 };
@@ -1191,6 +1288,9 @@ export function HomePageClient({ initialData }: { initialData: InitialData }) {
             )}
           </>
         )}
+
+        {/* 新着録音・録画 */}
+        <RecordingSection recordings={initialData.recordings || []} />
 
         {/* 新規掲示板 */}
         <BoardSection

@@ -87,6 +87,10 @@
 - **個人精算見込みカード (`PersonalSettlementCard`)**:
   - 現行および直近シーズンの精算見込み（支払額 / 受取額）を自動計算してダッシュボードに常時表示。
   - 支払いの場合は担当者の PayPay ID 表示・ワンタップコピー機能・PayPayアプリ起動リンクを完備。
+- **新着録音・録画カード (`RecordingSection`)**:
+  - 新規掲示板の直前に配置。最新の録音・録画登録データから最新5件をカード形式で表示。
+  - 種別バッジ（録音 / 録画 / 録音・録画）、タイトル、収録日、登録者名、含まれるコンテンツ種別チップ（ファイル件数 / YouTube件数 / 外部リンク件数）を表示。
+  - ヘッダーの「+ 登録」ボタンから即座に新規登録（`/recording/edit?mode=new`）へ、カード下部の「もっと見る」から一覧（`/recording`）へ遷移可能。
 - **新規掲示板カード (`BoardSection`)**:
   - メニューの上に配置。全体向けおよび自パート向けの掲示板投稿から最新3件をカード形式で表示。
   - セクションバッジ（全体 / 自パート名）、タイトル、添付ファイル有無、本文プレビュー、投稿者名、投稿日時を表示。
@@ -121,6 +125,7 @@ Streak Navi では、モジュールごとの細やかな権限分離（Role-Bas
 | **お知らせ管理者**              | `isNoticeAdmin`        | 全体お知らせ（Notice）の作成・配信・ピン留め・削除、自動通知設定（GAS連携）の確認                                            | お知らせの閲覧のみ                                                                   |
 | **今日の一曲管理者**            | `isBlueNoteAdmin`      | 「今日の一曲」選曲テーマの作成・編集・削除                                                                                   | おすすめ曲の推薦投稿、試聴                                                           |
 | **メディア管理者**              | `isMediaAdmin`         | 写真・動画ギャラリーの新規作成・編集・削除                                                                                   | 写真・動画の閲覧                                                                     |
+| **録音・録画管理者**            | `isRecordingAdmin`     | 全メンバーの録音・録画データの編集・削除                                                                                     | 録音・録画の閲覧・試聴・新規登録、自身の登録データの編集・削除                       |
 | **LINE送信ログ管理者**          | `isLineLogAdmin`       | LINE送信履歴および月間配信枠消費状況の管理                                                                                   | **閲覧可能**（一般メンバーも配信枠状況・メッセージサンプルの閲覧可能）               |
 | **名簿管理者**                  | `isUserAdmin`          | 他メンバーの登録情報（パート、役職、楽器、略称、連絡先等）の代行編集・更新                                                   | 自身のプロフィールの編集・登録のみ可（他メンバーは閲覧のみ）                         |
 
@@ -390,7 +395,23 @@ Streak Navi では、モジュールごとの細やかな権限分離（Role-Bas
 - **画面構成**:
   - マスタ管理: `/master` (タブ切り替え: 楽器 / デフォルト楽器構成 / パート / 役職 / ジャンル)
 
-### 3.19. カスタム 404 ページ (`/not-found`)
+### 3.19. 録音・録画管理機能 (`/recording`)
+
+- **目的**: リハーサルや本番の録音・録画データ（音声・動画ファイル、YouTube動画、Google Drive等の外部リンク）をメンバー間で一元共有・試聴するアーカイブ機能。
+- **特徴**:
+  - **3つの登録形式にマルチ対応（併用・複数登録可）**:
+    - **ファイルアップロード (`RecordingFileUpload`)**: Firebase Storage（`recordings/files/`）へ音声（MP3, M4A, WAV 等）や動画（MP4, MOV 等）を直接アップロード可能（1ファイル最大200MB、複数選択・ドラッグ＆ドロップ対応、`uploadBytesResumable` によるリアルタイム進捗バー表示）。
+    - **YouTube URL 登録**: 複数本の YouTube 動画URLを登録可能（ID自動認識バリデーション付き）。確認画面ではインライン埋め込み再生および複数動画時のプレイリスト連続再生リンクを自動生成。
+    - **外部リンク登録**: Google Drive や Dropbox、ギガファイル便などの外部リンクをタイトル付きで複数登録可能。
+  - **インライン試聴・再生UI**: 確認画面（`/recording/confirm`）にて、アップロードされた音声ファイルは `<audio controls>`、動画ファイルは `<video controls playsInline>` でアプリ内から直接再生・視聴可能。
+  - **検索・絞り込み・関連イベント紐付け**: キーワード検索、種別（録音 / 録画 / 録音・録画）、登録形式（ファイル / YouTube / 外部リンク）、並び替え（収録日順・登録順）に対応。任意でイベント詳細画面へリンク可能。
+  - **権限設計**: 全ログインメンバーが閲覧・新規登録でき、作成者本人および録音・録画管理者（`isRecordingAdmin`）/ システム管理者が編集・削除可能。
+- **画面構成**:
+  - 一覧: `/recording`
+  - 作成・編集・複製: `/recording/edit`
+  - 詳細・確認・再生: `/recording/confirm?recordingId=xxx`
+
+### 3.20. カスタム 404 ページ (`/not-found`)
 
 - **目的**: 存在しないURLや削除されたページにアクセスした際の親切なナビゲーションとリカバリー機能の提供。
 - **UI/UX設計**:
@@ -425,6 +446,7 @@ Firestore のセキュリティルール（`firestore.rules`）に基づき、�
 | `voteAnswers`                    | `{voteId}_{uid}`         | `voteId`, `uid`, `answers`                                                                                                                                                                                                                     | 全メンバー                       | 本人 / `isVoteAdmin`                                 |
 | `studios`                        | 自動採番                 | `name`, `address`, `tel`, `url`, `priceInfo`, `parkingInfo`                                                                                                                                                                                    | 全メンバー                       | `isStudioAdmin`                                      |
 | `boards`                         | 自動採番                 | `title`, `content`, `sectionId`, `files`                                                                                                                                                                                                       | 全メンバー（パート判定あり）     | 本人 / `isBoardAdmin`                                |
+| `recordings`                     | 自動採番                 | `title`, `date`, `category`, `eventId`, `eventTitle`, `description`, `youtubeUrls`, `links`, `files`, `createdBy`, `createdByName`                                                                                                             | 全メンバー                       | 全メンバー（作成） / 本人 or `isRecordingAdmin`（更新・削除） |
 | `issues`                         | 自動採番                 | `type`, `parentId`, `title`, `assigneeId`, `date`, `status`, `scope`, `steps`                                                                                                                                                                  | 全メンバー（公開範囲判定あり）   | 本人 / `isIssueAdmin`                                |
 | `issueComments`                  | 自動採番                 | `issueId`, `text`, `createdBy`, `createdByName`                                                                                                                                                                                                | 全メンバー                       | 本人（作成） / `isIssueAdmin`                        |
 | `expenseApplies`                 | 自動採番                 | `uid`, `typeId`, `categoryId`, `itemId`, `name`, `amount`, `date`, `status`, `isTravel`, `eventId`, `files`, `adminComment`                                                                                                                    | 本人 / `isExpenseAdmin`          | 本人（未審査時） / `isExpenseAdmin`                  |

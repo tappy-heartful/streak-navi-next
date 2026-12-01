@@ -1,0 +1,79 @@
+"use client";
+
+import { auth, db } from "@/src/lib/firebase";
+import { collection, addDoc, doc, updateDoc, serverTimestamp, deleteDoc } from "firebase/firestore";
+import { RecordingCategory, RecordingFile, RecordingLink } from "@/src/lib/firestore/types";
+
+export interface RecordingFormPayload {
+  title: string;
+  date: string; // "yyyy-MM-dd" or "yyyy.MM.dd"
+  category: RecordingCategory;
+  eventId?: string;
+  eventTitle?: string;
+  description?: string;
+  youtubeUrls: string[];
+  links: RecordingLink[];
+  files: RecordingFile[];
+}
+
+export async function saveRecording(
+  mode: "new" | "edit" | "copy",
+  data: RecordingFormPayload,
+  actor: { uid?: string; displayName?: string },
+  recordingId?: string
+): Promise<string> {
+  const uid = auth.currentUser?.uid || actor.uid || "";
+  const displayName = actor.displayName || "メンバー";
+
+  if (!uid) {
+    throw new Error("validation:ログイン情報が確認できませんでした。再度ログインしてください。");
+  }
+
+  const normalizedDate = data.date.replace(/-/g, ".");
+  const cleanYoutubeUrls = data.youtubeUrls.map((u) => u.trim()).filter(Boolean);
+  const cleanLinks = data.links
+    .map((l) => ({ title: l.title.trim(), url: l.url.trim() }))
+    .filter((l) => l.url.length > 0);
+  const cleanFiles = data.files.map((f) => ({
+    name: f.name,
+    url: f.url,
+    path: f.path,
+    ...(f.contentType ? { contentType: f.contentType } : {}),
+    ...(typeof f.size === "number" ? { size: f.size } : {}),
+  }));
+
+  if (cleanFiles.length === 0 && cleanYoutubeUrls.length === 0 && cleanLinks.length === 0) {
+    throw new Error("validation:ファイル、YouTube URL、外部リンクのいずれか1つ以上を登録してください。");
+  }
+
+  const payload = {
+    title: data.title.trim(),
+    date: normalizedDate,
+    category: data.category,
+    eventId: data.eventId || "",
+    eventTitle: data.eventTitle || "",
+    description: (data.description || "").trim(),
+    youtubeUrls: cleanYoutubeUrls,
+    links: cleanLinks,
+    files: cleanFiles,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (mode === "edit" && recordingId) {
+    const docRef = doc(db, "recordings", recordingId);
+    await updateDoc(docRef, payload);
+    return recordingId;
+  } else {
+    const docRef = await addDoc(collection(db, "recordings"), {
+      ...payload,
+      createdBy: uid,
+      createdByName: displayName,
+      createdAt: serverTimestamp(),
+    });
+    return docRef.id;
+  }
+}
+
+export async function deleteRecording(recordingId: string): Promise<void> {
+  await deleteDoc(doc(db, "recordings", recordingId));
+}

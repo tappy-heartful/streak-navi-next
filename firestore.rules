@@ -94,7 +94,7 @@ service cloud.firestore {
           'isStudioAdmin', 'isUserAdmin', 'isNoticeAdmin', 
           'isBlueNoteAdmin', 'isBoardAdmin', 'isLiveAdmin', 'isTicketAdmin', 
           'isMediaAdmin', 'isSystemAdmin', 'isTravelSubsidyAdmin', 'isExpenseAdmin',
-          'isIssueAdmin', 'isLineLogAdmin'
+          'isIssueAdmin', 'isLineLogAdmin', 'isRecordingAdmin'
         ])
       );
 
@@ -106,7 +106,7 @@ service cloud.firestore {
           'isStudioAdmin', 'isUserAdmin', 'isNoticeAdmin', 
           'isBlueNoteAdmin', 'isBoardAdmin', 'isLiveAdmin', 'isTicketAdmin', 
           'isMediaAdmin', 'isSystemAdmin', 'isTravelSubsidyAdmin', 'isExpenseAdmin',
-          'isIssueAdmin', 'isLineLogAdmin'
+          'isIssueAdmin', 'isLineLogAdmin', 'isRecordingAdmin'
         ])
       );
     }
@@ -165,6 +165,13 @@ service cloud.firestore {
     match /{path=**}/studios/{id}        { allow read: if isSignedIn(); allow write: if isAdmin("Studio"); }
     match /{path=**}/travelSubsidies/{id}{ allow read: if isSignedIn(); allow write: if isAdmin("TravelSubsidy"); }
     match /{path=**}/boards/{id}         { allow read: if isSignedIn(); allow write: if isSignedIn(); }
+
+    // 【録音・録画管理 (Recording)】
+    match /recordings/{id} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && request.resource.data.createdBy == request.auth.uid;
+      allow update, delete: if isAdmin("Recording") || isCreatedByMe();
+    }
     
     // 【イシュー管理 (Issue / チケット)】
     match /issues/{id} {

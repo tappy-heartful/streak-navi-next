@@ -12,7 +12,7 @@ import { User as FirestoreUser } from "@/src/lib/firestore/types";
 export type AdminModule =
   | "Score" | "Event" | "Call" | "Vote" | "Studio"
   | "User" | "Notice" | "BlueNote" | "Board" | "Live" | "Ticket" | "Media"
-  | "TravelSubsidy" | "Issue" | "LineLog" | "Master";
+  | "TravelSubsidy" | "Issue" | "LineLog" | "Master" | "Recording";
 
 // パスセグメントとモジュールのマッピング
 const PATH_TO_MODULE: Record<string, AdminModule> = {
@@ -32,6 +32,7 @@ const PATH_TO_MODULE: Record<string, AdminModule> = {
   issue: "Issue",
   "line-logs": "LineLog",
   master: "Master",
+  recording: "Recording",
 };
 
 interface AuthContextType {

@@ -84,6 +84,7 @@ export interface User {
   isMasterAdmin?: boolean;
   isIssueAdmin?: boolean;
   isLineLogAdmin?: boolean;
+  isRecordingAdmin?: boolean;
   realName?: string;
   kurashikiJazzMusicianId?: string;
   kurashikiJazzGuestCount?: number;
@@ -207,6 +208,38 @@ export interface Board {
   content: string;
   sectionId: string | null;
   files?: { name: string; url: string; path: string }[];
+  createdBy?: string;
+  createdByName?: string;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+export type RecordingCategory = "audio" | "video" | "other";
+
+export interface RecordingFile {
+  name: string;
+  url: string;
+  path: string;
+  contentType?: string;
+  size?: number;
+}
+
+export interface RecordingLink {
+  title: string;
+  url: string;
+}
+
+export interface Recording {
+  id: string;
+  title: string;
+  date: string; // "yyyy.MM.dd"
+  category: RecordingCategory;
+  eventId?: string;
+  eventTitle?: string;
+  description?: string;
+  youtubeUrls?: string[];
+  links?: RecordingLink[];
+  files?: RecordingFile[];
   createdBy?: string;
   createdByName?: string;
   createdAt?: number;

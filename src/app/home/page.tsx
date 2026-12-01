@@ -1,5 +1,5 @@
 import { HomePageClient } from "@/src/features/home/components/HomePageClient";
-import { getHomeFeedDataServer, getScoresServer, getBlueNotesServer, getMediasServer, getHomeBoardsServer } from "@/src/features/home/api/home-service";
+import { getHomeFeedDataServer, getScoresServer, getBlueNotesServer, getMediasServer, getHomeBoardsServer, getHomeRecordingsServer } from "@/src/features/home/api/home-service";
 import { getSectionsServer } from "@/src/features/users/api/user-server-actions";
 import type { Metadata } from "next";
 
@@ -16,6 +16,7 @@ export default async function HomePage() {
     allScores,
     blueNotes,
     allMedias,
+    recordings,
     boards,
     sections
   ] = await Promise.all([
@@ -23,6 +24,7 @@ export default async function HomePage() {
     getScoresServer(),
     getBlueNotesServer(),
     getMediasServer(10),
+    getHomeRecordingsServer(5),
     getHomeBoardsServer(10),
     getSectionsServer()
   ]);
@@ -41,6 +43,7 @@ export default async function HomePage() {
         blueNotes,
         medias: topMedias,
         calendarData,
+        recordings,
         boards,
         sections
       }} 

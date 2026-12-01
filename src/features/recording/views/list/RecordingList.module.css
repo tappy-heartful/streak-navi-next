@@ -1,0 +1,90 @@
+.headerAddButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 14px;
+  background: #4caf50;
+  color: #ffffff;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.2s ease;
+}
+
+.headerAddButton:hover {
+  background: #43a047;
+  color: #ffffff;
+}
+
+.categoryBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.badgeAudio {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.badgeVideo {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
+.badgeOther {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.sourceBadges {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.sourceChipFile,
+.sourceChipYoutube,
+.sourceChipLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sourceChipFile {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.sourceChipYoutube {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.sourceChipLink {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.eventLabel {
+  display: inline-block;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}

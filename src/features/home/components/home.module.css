@@ -1115,4 +1115,201 @@
   text-align: center;
   color: #94a3b8;
   font-size: 0.9rem;
+}
+
+/* 新着録音・録画セクション */
+.recordingContainer {
+  margin-bottom: 20px;
+}
+
+.recordingHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.recordingHeader h3 {
+  margin: 0;
+}
+
+.recordingHeaderIcon {
+  color: #d97706;
+  margin-right: 0.5rem;
+}
+
+.recordingQuickAddBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background-color: #f0fdf4;
+  border: 1px solid #4caf50;
+  color: #2e7d32;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.recordingQuickAddBtn:hover {
+  background-color: #4caf50;
+  color: #ffffff;
+}
+
+.recordingCard {
+  background: white;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  overflow: hidden;
+}
+
+.recordingList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.recordingItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 16px;
+  border-bottom: 1px solid #f1f5f9;
+  text-decoration: none;
+  color: inherit;
+  transition: background-color 0.15s ease;
+}
+
+.recordingItem:hover {
+  background-color: #f8fafc;
+}
+
+.recordingItem:last-child {
+  border-bottom: none;
+}
+
+.recordingItemContent {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.recordingTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.recordingBadge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.recordingBadgeAudio {
+  background-color: #fef3c7;
+  color: #b45309;
+}
+
+.recordingBadgeVideo {
+  background-color: #ede9fe;
+  color: #6d28d9;
+}
+
+.recordingBadgeOther {
+  background-color: #e0f2fe;
+  color: #0369a1;
+}
+
+.recordingItemTitle {
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: #1e293b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.recordingItemMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  font-size: 0.74rem;
+  color: #64748b;
+}
+
+.recordingMetaItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.recordingSourceChips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.recordingChipFile,
+.recordingChipYoutube,
+.recordingChipLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.recordingChipFile {
+  background-color: #f1f5f9;
+  color: #334155;
+}
+
+.recordingChipYoutube {
+  background-color: #fee2e2;
+  color: #dc2626;
+}
+
+.recordingChipLink {
+  background-color: #dbeafe;
+  color: #1d4ed8;
+}
+
+.recordingChevron {
+  color: #94a3b8;
+  font-size: 0.8rem;
+  margin-left: 12px;
+  flex-shrink: 0;
+}
+
+.recordingEmpty {
+  padding: 20px;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 0.9rem;
+}
+
+.recordingFooterLink {
+  text-align: center;
+  margin-top: 10px;
+}
+
+.recordingMoreLink {
+  font-weight: bold;
 }

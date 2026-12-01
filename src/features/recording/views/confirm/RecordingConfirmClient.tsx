@@ -1,0 +1,284 @@
+"use client";
+
+import React from "react";
+import Link from "next/link";
+import { BaseLayout } from "@/src/components/Layout/BaseLayout";
+import { ConfirmLayout } from "@/src/components/Layout/ConfirmLayout";
+import { DisplayField } from "@/src/components/Form/DisplayField";
+import { Recording } from "@/src/lib/firestore/types";
+import { useAuth } from "@/src/contexts/AuthContext";
+import {
+  getRecordingCategoryLabel,
+  isAudioFile,
+  isVideoFile,
+  formatFileSize,
+  extractSafeYouTubeId,
+} from "@/src/features/recording/lib/recording-search-engine";
+import styles from "./RecordingConfirm.module.css";
+
+type Props = {
+  recordingData: Recording;
+  recordingId: string;
+};
+
+export function RecordingConfirmClient({ recordingData, recordingId }: Props) {
+  const { user, isAdmin } = useAuth();
+
+  const isCreator = Boolean(
+    user?.uid && recordingData.createdBy && recordingData.createdBy === user.uid
+  );
+  const canEditOrDelete = isCreator || isAdmin;
+
+  const youtubeEntries = (recordingData.youtubeUrls || [])
+    .map((url) => ({ url, videoId: extractSafeYouTubeId(url) }))
+    .filter((entry) => entry.videoId.length > 0);
+
+  const playlistUrl =
+    youtubeEntries.length > 1
+      ? `https://www.youtube.com/watch_videos?video_ids=${youtubeEntries.map((e) => e.videoId).join(",")}`
+      : "";
+
+  const getCategoryBadgeClass = () => {
+    switch (recordingData.category) {
+      case "audio":
+        return styles.badgeAudio;
+      case "video":
+        return styles.badgeVideo;
+      default:
+        return styles.badgeOther;
+    }
+  };
+
+  const renderDescription = (text: string) => {
+    const lines = text.split("\n");
+    const urlRegex = /(https?:\/\/[^\s]+)/g;
+
+    return lines.map((line, i) => {
+      const parts = line.split(urlRegex);
+      return (
+        <React.Fragment key={i}>
+          {parts.map((part, idx) =>
+            /^https?:\/\/[^\s]+$/.test(part) ? (
+              <a
+                key={idx}
+                href={part}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={styles.inlineLink}
+              >
+                {part}
+              </a>
+            ) : (
+              <React.Fragment key={idx}>{part}</React.Fragment>
+            )
+          )}
+          {i < lines.length - 1 && <br />}
+        </React.Fragment>
+      );
+    });
+  };
+
+  const isGoogleDriveUrl = (url: string) => url.includes("drive.google.com");
+
+  return (
+    <BaseLayout>
+      <ConfirmLayout
+        name="録音・録画"
+        icon="fa-solid fa-microphone-lines"
+        basePath="/recording"
+        dataId={recordingId}
+        featureIdKey="recordingId"
+        collectionName="recordings"
+        overrideAdmin={canEditOrDelete}
+        afterDeletePath="/recording"
+      >
+        <div className={styles.metaBar}>
+          <span className={`${styles.categoryBadge} ${getCategoryBadgeClass()}`}>
+            <i
+              className={
+                recordingData.category === "audio"
+                  ? "fa-solid fa-microphone"
+                  : recordingData.category === "video"
+                  ? "fa-solid fa-video"
+                  : "fa-solid fa-clapperboard"
+              }
+            />
+            {getRecordingCategoryLabel(recordingData.category)}
+          </span>
+          {recordingData.date && (
+            <span className={styles.metaItem}>
+              <i className="fa-regular fa-calendar" /> {recordingData.date}
+            </span>
+          )}
+          <span className={styles.metaItem}>
+            <i className="fa-solid fa-user" /> {recordingData.createdByName || "メンバー"}
+          </span>
+        </div>
+
+        <DisplayField label="タイトル">
+          <div className={styles.titleText}>{recordingData.title || "無題"}</div>
+        </DisplayField>
+
+        {recordingData.eventId && (
+          <DisplayField label="関連イベント">
+            <Link
+              prefetch={false}
+              href={`/event/confirm?eventId=${recordingData.eventId}`}
+              className={styles.eventLink}
+            >
+              <i className="fa-solid fa-calendar-days" />
+              <span>{recordingData.eventTitle || "イベント詳細を見る"}</span>
+              <i className="fa-solid fa-chevron-right" />
+            </Link>
+          </DisplayField>
+        )}
+
+        {recordingData.description && (
+          <DisplayField label="メモ・説明">
+            <div className={styles.descriptionBox}>
+              {renderDescription(recordingData.description)}
+            </div>
+          </DisplayField>
+        )}
+
+        {/* YouTube 埋め込みセクション */}
+        {youtubeEntries.length > 0 && (
+          <DisplayField label={`YouTube（${youtubeEntries.length}件）`}>
+            <div className={styles.mediaStack}>
+              {playlistUrl && (
+                <a
+                  href={playlistUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.playlistBanner}
+                >
+                  <i className="fa-brands fa-youtube" />
+                  <span>{youtubeEntries.length}本の動画をプレイリストで連続再生</span>
+                  <i className="fa-solid fa-arrow-up-right-from-square" />
+                </a>
+              )}
+              {youtubeEntries.map((entry, idx) => (
+                <div key={`${entry.videoId}_${idx}`} className={styles.youtubeCard}>
+                  <div className={styles.videoWrapper}>
+                    <iframe
+                      src={`https://www.youtube.com/embed/${entry.videoId}?playsinline=1`}
+                      title={`${recordingData.title} YouTube ${idx + 1}`}
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                      className={styles.videoIframe}
+                    />
+                  </div>
+                  <div className={styles.youtubeFooter}>
+                    <a
+                      href={entry.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={styles.externalActionBtn}
+                    >
+                      <i className="fa-brands fa-youtube" />
+                      <span>YouTubeで開く</span>
+                      <i className="fa-solid fa-arrow-up-right-from-square" />
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </DisplayField>
+        )}
+
+        {/* アップロードファイル再生・ダウンロードセクション */}
+        {recordingData.files && recordingData.files.length > 0 && (
+          <DisplayField label={`録音・録画ファイル（${recordingData.files.length}件）`}>
+            <div className={styles.mediaStack}>
+              {recordingData.files.map((file, idx) => {
+                const audio = isAudioFile(file.name, file.contentType);
+                const video = isVideoFile(file.name, file.contentType);
+                const sizeLabel = formatFileSize(file.size);
+
+                return (
+                  <div key={`${file.path || file.name}_${idx}`} className={styles.filePlayerCard}>
+                    <div className={styles.fileCardHeader}>
+                      <div className={styles.fileTitleGroup}>
+                        <i
+                          className={
+                            audio
+                              ? `fa-solid fa-file-audio ${styles.fileIconAudio}`
+                              : video
+                              ? `fa-solid fa-file-video ${styles.fileIconVideo}`
+                              : `fa-solid fa-file ${styles.fileIconOther}`
+                          }
+                        />
+                        <div className={styles.fileNameWrap}>
+                          <span className={styles.fileName}>{file.name}</span>
+                          {sizeLabel && <span className={styles.fileSize}>{sizeLabel}</span>}
+                        </div>
+                      </div>
+                      <a
+                        href={file.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={styles.openFileBtn}
+                      >
+                        <span>開く</span>
+                        <i className="fa-solid fa-arrow-up-right-from-square" />
+                      </a>
+                    </div>
+
+                    {audio && (
+                      <audio controls preload="metadata" src={file.url} className={styles.audioPlayer}>
+                        お使いのブラウザは音声再生に対応していません。
+                      </audio>
+                    )}
+
+                    {video && (
+                      <video
+                        controls
+                        playsInline
+                        preload="metadata"
+                        src={file.url}
+                        className={styles.nativeVideoPlayer}
+                      >
+                        お使いのブラウザは動画再生に対応していません。
+                      </video>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </DisplayField>
+        )}
+
+        {/* 外部リンクセクション */}
+        {recordingData.links && recordingData.links.length > 0 && (
+          <DisplayField label={`外部リンク（${recordingData.links.length}件）`}>
+            <div className={styles.linkList}>
+              {recordingData.links.map((link, idx) => {
+                const isDrive = isGoogleDriveUrl(link.url);
+                return (
+                  <a
+                    key={idx}
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={styles.linkCard}
+                  >
+                    <div className={`${styles.linkIconBox} ${isDrive ? styles.linkIconDrive : styles.linkIconWeb}`}>
+                      <i className={isDrive ? "fa-brands fa-google-drive" : "fa-solid fa-link"} />
+                    </div>
+                    <div className={styles.linkTextBox}>
+                      <span className={styles.linkTitle}>
+                        {link.title || (isDrive ? "Google Drive" : "外部リンク")}
+                      </span>
+                      <span className={styles.linkUrl}>{link.url}</span>
+                    </div>
+                    <i className={`fa-solid fa-arrow-up-right-from-square ${styles.linkArrow}`} />
+                  </a>
+                );
+              })}
+            </div>
+          </DisplayField>
+        )}
+      </ConfirmLayout>
+    </BaseLayout>
+  );
+}

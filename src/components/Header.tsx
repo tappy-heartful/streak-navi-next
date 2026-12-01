@@ -178,6 +178,7 @@ export default function Header() {
             {menuLink("/score", "譜面", "fa-solid fa-music")}
             {menuLink("/event", "イベント", "fa-solid fa-calendar-days")}
             {menuLink("/assign", "譜割り", "fa-solid fa-people-group")}
+            {menuLink("/recording", "録音・録画", "fa-solid fa-microphone-lines")}
             {menuLink("/expense-apply", "経費申請", "fa-solid fa-file-invoice-dollar")}
           </div>
 

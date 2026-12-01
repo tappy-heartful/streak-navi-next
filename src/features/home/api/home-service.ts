@@ -1,6 +1,7 @@
 import { adminDb } from "@/src/lib/firebase-admin";
 import * as utils from "@/src/lib/functions";
-import { Announcement, BlueNote, Media, Score, Issue, Board } from "@/src/lib/firestore/types";
+import { Announcement, BlueNote, Media, Score, Issue, Board, Recording } from "@/src/lib/firestore/types";
+import { getRecordingsServer } from "@/src/features/recording/api/recording-server-actions";
 import { toPlainObject } from "@/src/lib/firestore/utils";
 import { unstable_cache } from "next/cache";
 
@@ -209,4 +210,11 @@ export async function getHomeBoardsServer(limit = 10): Promise<Board[]> {
       updatedAt: data.updatedAt?.toMillis?.() || data.updatedAt || 0,
     } as Board;
   });
+}
+
+/**
+ * ホーム表示用の最新録音・録画を取得
+ */
+export async function getHomeRecordingsServer(limit = 5): Promise<Recording[]> {
+  return getRecordingsServer(limit);
 }
