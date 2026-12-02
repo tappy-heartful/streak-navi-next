@@ -77,3 +77,29 @@ export async function saveRecording(
 export async function deleteRecording(recordingId: string): Promise<void> {
   await deleteDoc(doc(db, "recordings", recordingId));
 }
+
+/**
+ * 既存の録音・録画データをイベントへ紐づける
+ */
+export async function linkRecordingToEvent(
+  recordingId: string,
+  eventId: string,
+  eventTitle: string
+): Promise<void> {
+  await updateDoc(doc(db, "recordings", recordingId), {
+    eventId,
+    eventTitle,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+/**
+ * 録音・録画データのイベント紐づけを解除する（録音・録画データ自体は残る）
+ */
+export async function unlinkRecordingFromEvent(recordingId: string): Promise<void> {
+  await updateDoc(doc(db, "recordings", recordingId), {
+    eventId: "",
+    eventTitle: "",
+    updatedAt: serverTimestamp(),
+  });
+}

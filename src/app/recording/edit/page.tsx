@@ -7,7 +7,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 
 type Props = {
-  searchParams: Promise<{ mode?: string; recordingId?: string }>;
+  searchParams: Promise<{ mode?: string; recordingId?: string; eventId?: string }>;
 };
 
 export const dynamic = "force-dynamic";
@@ -26,7 +26,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 }
 
 export default async function RecordingEditPage({ searchParams }: Props) {
-  const { mode = "new", recordingId } = await searchParams;
+  const { mode = "new", recordingId, eventId } = await searchParams;
   const validModes = ["new", "edit", "copy"];
   if (!validModes.includes(mode)) notFound();
 
@@ -47,6 +47,7 @@ export default async function RecordingEditPage({ searchParams }: Props) {
       recordingId={recordingId}
       initialRecording={initialRecording}
       events={events}
+      defaultEventId={eventId}
     />
   );
 }

@@ -12,7 +12,7 @@ import {
   query,
   where,
 } from "firebase/firestore";
-import { Event, EventRecording } from "@/src/lib/firestore/types";
+import { Event } from "@/src/lib/firestore/types";
 
 // ===== 出欠回答 =====
 
@@ -79,26 +79,4 @@ export async function deleteEventWithAnswers(eventId: string): Promise<void> {
     deleteByEventId("eventAttendanceAnswers"),
     deleteByEventId("eventAdjustAnswers"),
   ]);
-}
-
-// ===== 録音・録画リンク =====
-
-export async function addRecording(
-  eventId: string,
-  uid: string,
-  title: string,
-  url: string
-): Promise<EventRecording> {
-  const ref = await addDoc(collection(db, "eventRecordings"), {
-    eventId,
-    uid,
-    title,
-    url,
-    createdAt: serverTimestamp(),
-  });
-  return { id: ref.id, eventId, uid, title, url, createdAt: Date.now() };
-}
-
-export async function deleteRecording(recordingId: string): Promise<void> {
-  await deleteDoc(doc(db, "eventRecordings", recordingId));
 }

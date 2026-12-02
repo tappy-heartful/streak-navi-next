@@ -170,7 +170,13 @@ service cloud.firestore {
     match /recordings/{id} {
       allow read: if isSignedIn();
       allow create: if isSignedIn() && request.resource.data.createdBy == request.auth.uid;
-      allow update, delete: if isAdmin("Recording") || isCreatedByMe();
+      allow update: if isAdmin("Recording") || isCreatedByMe() || (
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['eventId', 'eventTitle', 'updatedAt']) && (
+          isAdmin("Event") ||
+          (isSignedIn() && (!('eventId' in resource.data) || resource.data.eventId == "" || resource.data.eventId == null))
+        )
+      );
+      allow delete: if isAdmin("Recording") || isCreatedByMe();
     }
     
     // 【イシュー管理 (Issue / チケット)】

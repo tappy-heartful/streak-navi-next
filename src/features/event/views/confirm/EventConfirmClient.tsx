@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BaseLayout } from "@/src/components/Layout/BaseLayout";
 import { AnswerConfirmLayout } from "@/src/components/Layout/AnswerConfirmLayout";
@@ -10,7 +11,7 @@ import {
   Event,
   EventAttendanceAnswer,
   EventAdjustAnswer,
-  EventRecording,
+  Recording,
   User,
 } from "@/src/lib/firestore/types";
 import { EventConfirmData } from "@/src/features/event/api/event-server-actions";
@@ -32,9 +33,12 @@ import {
   deleteEventWithAnswers,
   deleteMyAttendanceAnswer,
   deleteMyAdjustAnswer,
-  addRecording,
-  deleteRecording,
 } from "@/src/features/event/api/event-client-service";
+import {
+  linkRecordingToEvent,
+  unlinkRecordingFromEvent,
+} from "@/src/features/recording/api/recording-client-service";
+import { getRecordingCategoryLabel } from "@/src/features/recording/lib/recording-search-engine";
 import { SetlistConfirm } from "@/src/components/Setlist/SetlistConfirm";
 import styles from "./EventConfirm.module.css";
 
@@ -54,14 +58,35 @@ export function EventConfirmClient({ eventId, data }: Props) {
   const { userData, isAdmin } = useAuth();
   const uid = userData?.id;
 
-  const { event, answers, attendanceAnswers: attendanceAnswersProp, adjustAnswers: adjustAnswersProp, usersMap, sectionsMap, scoresMap, attendanceStatuses, adjustStatuses, recordings: initialRecordings, allUserUids, prefectureName, municipalityName } = data;
+  const { event, answers, attendanceAnswers: attendanceAnswersProp, adjustAnswers: adjustAnswersProp, usersMap, sectionsMap, scoresMap, attendanceStatuses, adjustStatuses, recordings: initialRecordings, allRecordings: initialAllRecordings, allUserUids, prefectureName, municipalityName } = data;
 
-  const [recordings, setRecordings] = useState<EventRecording[]>(initialRecordings);
+  const [recordings, setRecordings] = useState<Recording[]>(initialRecordings);
+  const [allRecordings, setAllRecordings] = useState<Recording[]>(initialAllRecordings);
   const [modalOpen, setModalOpen] = useState(false);
   const [modalTitle, setModalTitle] = useState("");
   const [modalContent, setModalContent] = useState<React.ReactNode>(null);
-  const [recordingForm, setRecordingForm] = useState({ title: "", url: "" });
   const [recordingModalOpen, setRecordingModalOpen] = useState(false);
+  const [recordingSearch, setRecordingSearch] = useState("");
+
+  const isRecordingAdmin = Boolean(userData?.isSystemAdmin || userData?.isRecordingAdmin);
+  const canManageAnyRecording = isAdmin || isRecordingAdmin;
+  const eventDisplayTitle = event.date ? `${event.date} ${event.title}` : event.title;
+
+  const linkableRecordings = useMemo(() => {
+    const q = recordingSearch.trim().toLowerCase();
+    return allRecordings.filter((r) => {
+      if (r.eventId === eventId) return false;
+      const isUnlinked = !r.eventId;
+      const isOwner = Boolean(uid && r.createdBy === uid);
+      if (!canManageAnyRecording && !isUnlinked && !isOwner) return false;
+      if (!q) return true;
+      return [r.title, r.date, r.createdByName, r.eventTitle]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [allRecordings, eventId, canManageAnyRecording, uid, recordingSearch]);
 
   const isSchedule = event.attendanceType === "schedule";
   const isPast = isEventPast(event);
@@ -136,52 +161,61 @@ export function EventConfirmClient({ eventId, data }: Props) {
     }
   };
 
-  const handleAddRecording = () => {
-    setRecordingForm({ title: "", url: "" });
+  const handleOpenLinkRecordingModal = () => {
+    setRecordingSearch("");
     setRecordingModalOpen(true);
   };
 
-  const handleSaveRecording = async () => {
+  const handleLinkRecording = async (rec: Recording) => {
     if (!uid) return;
-    if (!recordingForm.title || !recordingForm.url) {
-      await showDialog("タイトルとURLは必須です", true);
-      return;
+    if (rec.eventId && rec.eventId !== eventId) {
+      const confirmed = await showDialog(
+        `「${rec.title}」は現在別のイベント（${rec.eventTitle || "別イベント"}）に紐づいています。\nこのイベントへ紐づけを変更しますか？`
+      );
+      if (!confirmed) return;
     }
+
     setRecordingModalOpen(false);
     showSpinner();
     try {
-      const newRec = await addRecording(eventId, uid, recordingForm.title, recordingForm.url);
+      await linkRecordingToEvent(rec.id, eventId, eventDisplayTitle);
+      const updatedRec: Recording = { ...rec, eventId, eventTitle: eventDisplayTitle };
+      setRecordings((prev) => [updatedRec, ...prev]);
+      setAllRecordings((prev) => prev.map((r) => (r.id === rec.id ? updatedRec : r)));
       hideSpinner();
-      await writeLog({ dataId: eventId, action: "イベント録音リンク追加" });
-      await showDialog("リンクを追加しました", true);
-      setRecordings(prev => [...prev, newRec]);
+      await writeLog({ dataId: rec.id, action: "イベント録音・録画紐づけ" });
+      await showDialog("録音・録画を紐づけました", true);
     } catch (e) {
       hideSpinner();
-      await writeLog({ dataId: eventId, action: "イベント録音リンク追加", status: "error", errorDetail: { message: (e as Error).message } });
-      await showDialog("追加に失敗しました", true);
+      await writeLog({ dataId: rec.id, action: "イベント録音・録画紐づけ", status: "error", errorDetail: { message: (e as Error).message } });
+      await showDialog("紐づけに失敗しました", true);
     }
   };
 
-  const handleDeleteRecording = async (rec: EventRecording) => {
+  const handleUnlinkRecording = async (rec: Recording) => {
     if (!uid) return;
-    if (!isAdmin && rec.uid !== uid) {
-      await showDialog("このリンクを削除する権限がありません", true);
+    if (!canManageAnyRecording && rec.createdBy !== uid) {
+      await showDialog("この紐づけを解除する権限がありません", true);
       return;
     }
-    const confirmed = await showDialog(`リンク「${rec.title}」を削除しますか？`);
+    const confirmed = await showDialog(
+      `「${rec.title}」のイベント紐づけを解除しますか？\n（※録音・録画データ自体は削除されません）`
+    );
     if (!confirmed) return;
 
     showSpinner();
     try {
-      await deleteRecording(rec.id);
+      await unlinkRecordingFromEvent(rec.id);
+      const updatedRec: Recording = { ...rec, eventId: "", eventTitle: "" };
+      setRecordings((prev) => prev.filter((r) => r.id !== rec.id));
+      setAllRecordings((prev) => prev.map((r) => (r.id === rec.id ? updatedRec : r)));
       hideSpinner();
-      await writeLog({ dataId: rec.id, action: "イベント録音リンク削除" });
-      await showDialog("リンクを削除しました", true);
-      setRecordings(prev => prev.filter(r => r.id !== rec.id));
+      await writeLog({ dataId: rec.id, action: "イベント録音・録画紐づけ解除" });
+      await showDialog("紐づけを解除しました", true);
     } catch (e) {
       hideSpinner();
-      await writeLog({ dataId: rec.id, action: "イベント録音リンク削除", status: "error", errorDetail: { message: (e as Error).message } });
-      await showDialog("削除に失敗しました", true);
+      await writeLog({ dataId: rec.id, action: "イベント録音・録画紐づけ解除", status: "error", errorDetail: { message: (e as Error).message } });
+      await showDialog("紐づけ解除に失敗しました", true);
     }
   };
 
@@ -866,29 +900,76 @@ export function EventConfirmClient({ eventId, data }: Props) {
           );
         })()}
 
-        {/* 録音・録画リンク */}
+        {/* 録音・録画（録音・録画機能との紐づけ） */}
         <div className="form-group">
-          <label className="label-title">録音・録画リンク</label>
+          <label className="label-title">録音・録画</label>
           <div id="event-recordings-container">
             {recordings.length === 0 ? (
-              <p className="no-user">登録されたリンクはありません。</p>
+              <p className="no-user">紐づけられた録音・録画はありません。</p>
             ) : (
-              <ul className="recording-list-ul">
-                {recordings.map(rec => {
-                  const registeredUser = usersMap[rec.uid]?.displayName || "退会済み";
-                  const canDelete = isAdmin || rec.uid === uid;
+              <ul className={styles.recordingCardList}>
+                {recordings.map((rec) => {
+                  const canUnlink = canManageAnyRecording || rec.createdBy === uid;
+                  const fileCount = rec.files?.length || 0;
+                  const ytCount = rec.youtubeUrls?.length || 0;
+                  const linkCount = rec.links?.length || 0;
+                  const badgeClass =
+                    rec.category === "audio"
+                      ? styles.recBadgeAudio
+                      : rec.category === "video"
+                      ? styles.recBadgeVideo
+                      : styles.recBadgeOther;
+
                   return (
-                    <li key={rec.id}>
-                      <a href={rec.url} target="_blank" rel="noopener noreferrer" className="recording-link">
-                        {rec.title}
-                      </a>
-                      <span className="registered-by">by {registeredUser}</span>
-                      {canDelete && (
+                    <li key={rec.id} className={styles.recordingCardItem}>
+                      <Link
+                        prefetch={false}
+                        href={`/recording/confirm?recordingId=${rec.id}`}
+                        className={styles.recordingCardLink}
+                      >
+                        <div className={styles.recordingCardTop}>
+                          <span className={`${styles.recBadge} ${badgeClass}`}>
+                            {getRecordingCategoryLabel(rec.category)}
+                          </span>
+                          <span className={styles.recordingCardTitle}>{rec.title || "無題"}</span>
+                        </div>
+                        <div className={styles.recordingCardMeta}>
+                          {rec.date && (
+                            <span className={styles.recMetaItem}>
+                              <i className="fa-regular fa-calendar" /> {rec.date}
+                            </span>
+                          )}
+                          <span className={styles.recMetaItem}>
+                            <i className="fa-solid fa-user" /> {rec.createdByName || "メンバー"}
+                          </span>
+                          <span className={styles.recSourceChips}>
+                            {fileCount > 0 && (
+                              <span className={styles.recChipFile}>
+                                <i className="fa-solid fa-file-audio" /> {fileCount}
+                              </span>
+                            )}
+                            {ytCount > 0 && (
+                              <span className={styles.recChipYoutube}>
+                                <i className="fa-brands fa-youtube" /> {ytCount}
+                              </span>
+                            )}
+                            {linkCount > 0 && (
+                              <span className={styles.recChipLink}>
+                                <i className="fa-solid fa-link" /> {linkCount}
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                      </Link>
+                      {canUnlink && (
                         <button
-                          className="delete-recording-btn"
-                          onClick={() => handleDeleteRecording(rec)}
+                          type="button"
+                          className={styles.unlinkRecordingBtn}
+                          onClick={() => handleUnlinkRecording(rec)}
+                          title="このイベントとの紐づけを解除"
+                          aria-label={`${rec.title}の紐づけを解除`}
                         >
-                          🗑
+                          <i className="fa-solid fa-link-slash" />
                         </button>
                       )}
                     </li>
@@ -896,9 +977,23 @@ export function EventConfirmClient({ eventId, data }: Props) {
                 })}
               </ul>
             )}
-            <button className={styles.addRecordingBtn} onClick={handleAddRecording}>
-              ＋ リンクを追加する
-            </button>
+
+            <div className={styles.recordingActionsRow}>
+              <button
+                type="button"
+                className={styles.addRecordingBtn}
+                onClick={handleOpenLinkRecordingModal}
+              >
+                <i className="fa-solid fa-link" /> 既存の録音・録画を紐づける
+              </button>
+              <Link
+                prefetch={false}
+                href={`/recording/edit?mode=new&eventId=${eventId}`}
+                className={styles.newRecordingBtn}
+              >
+                <i className="fa-solid fa-plus" /> 新規登録して紐づける
+              </Link>
+            </div>
           </div>
         </div>
 
@@ -916,29 +1011,71 @@ export function EventConfirmClient({ eventId, data }: Props) {
         {recordingModalOpen && (
           <Modal
             onClose={() => setRecordingModalOpen(false)}
-            title="録音・録画リンクの追加"
+            title="録音・録画を紐づける"
           >
-            <div className="recording-form">
-              <div className="form-group">
-                <label>タイトル</label>
-                <input
-                  type="text"
-                  value={recordingForm.title}
-                  onChange={e => setRecordingForm(prev => ({ ...prev, title: e.target.value }))}
-                  placeholder="例: 第1練習 録音"
-                />
-              </div>
-              <div className="form-group">
-                <label>URL</label>
-                <input
-                  type="url"
-                  value={recordingForm.url}
-                  onChange={e => setRecordingForm(prev => ({ ...prev, url: e.target.value }))}
-                  placeholder="Google DriveやYouTubeのURL"
-                />
-              </div>
-              <div className="modal-actions">
-                <button className="save-button" onClick={handleSaveRecording}>保存</button>
+            <div className={styles.linkModalBody}>
+              <input
+                type="text"
+                className={styles.linkModalSearch}
+                value={recordingSearch}
+                onChange={(e) => setRecordingSearch(e.target.value)}
+                placeholder="タイトル・収録日・登録者で検索..."
+              />
+
+              {linkableRecordings.length === 0 ? (
+                <div className={styles.linkModalEmpty}>
+                  <p>紐づけ可能な録音・録画がありません。</p>
+                </div>
+              ) : (
+                <ul className={styles.linkModalList}>
+                  {linkableRecordings.map((rec) => {
+                    const badgeClass =
+                      rec.category === "audio"
+                        ? styles.recBadgeAudio
+                        : rec.category === "video"
+                        ? styles.recBadgeVideo
+                        : styles.recBadgeOther;
+
+                    return (
+                      <li key={rec.id} className={styles.linkModalItem}>
+                        <div className={styles.linkModalInfo}>
+                          <div className={styles.recordingCardTop}>
+                            <span className={`${styles.recBadge} ${badgeClass}`}>
+                              {getRecordingCategoryLabel(rec.category)}
+                            </span>
+                            <span className={styles.recordingCardTitle}>{rec.title || "無題"}</span>
+                          </div>
+                          <div className={styles.recordingCardMeta}>
+                            {rec.date && <span>{rec.date}</span>}
+                            <span>by {rec.createdByName || "メンバー"}</span>
+                            {rec.eventId && (
+                              <span className={styles.otherEventTag}>
+                                別イベント紐づけ済: {rec.eventTitle || "あり"}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className={styles.linkSelectBtn}
+                          onClick={() => handleLinkRecording(rec)}
+                        >
+                          紐づける
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              <div className={styles.linkModalFooter}>
+                <Link
+                  prefetch={false}
+                  href={`/recording/edit?mode=new&eventId=${eventId}`}
+                  className={styles.linkModalCreateLink}
+                >
+                  <i className="fa-solid fa-plus" /> 新しく録音・録画を登録して紐づける
+                </Link>
               </div>
             </div>
           </Modal>

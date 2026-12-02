@@ -26,6 +26,7 @@ type Props = {
   recordingId?: string;
   initialRecording: Recording | null;
   events: EventOption[];
+  defaultEventId?: string;
 };
 
 const CATEGORY_OPTIONS: { value: RecordingCategory; label: string; icon: string }[] = [
@@ -34,7 +35,7 @@ const CATEGORY_OPTIONS: { value: RecordingCategory; label: string; icon: string 
   { value: "other", label: "録音・録画", icon: "fa-solid fa-clapperboard" },
 ];
 
-export function RecordingEditClient({ mode, recordingId, initialRecording, events }: Props) {
+export function RecordingEditClient({ mode, recordingId, initialRecording, events, defaultEventId }: Props) {
   const { user, userData, isAdmin } = useAuth();
 
   const [files, setFiles] = useState<RecordingFile[]>(
@@ -54,6 +55,10 @@ export function RecordingEditClient({ mode, recordingId, initialRecording, event
   const [sourceError, setSourceError] = useState("");
 
   const todayHyphen = format(new Date(), "yyyy-MM-dd");
+  const defaultEvent =
+    mode === "new" && defaultEventId
+      ? events.find((e) => e.id === defaultEventId)
+      : undefined;
 
   const form = useAppForm(
     {
@@ -63,9 +68,11 @@ export function RecordingEditClient({ mode, recordingId, initialRecording, event
           : initialRecording?.title ?? "",
       date: initialRecording?.date
         ? initialRecording.date.replace(/\./g, "-")
+        : defaultEvent?.date
+        ? defaultEvent.date.replace(/\./g, "-")
         : todayHyphen,
       category: (initialRecording?.category ?? "audio") as RecordingCategory,
-      eventId: initialRecording?.eventId ?? "",
+      eventId: initialRecording?.eventId ?? (defaultEvent ? defaultEvent.id : ""),
       description: initialRecording?.description ?? "",
     },
     {
