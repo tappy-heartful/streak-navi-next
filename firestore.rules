@@ -165,19 +165,7 @@ service cloud.firestore {
     match /{path=**}/studios/{id}        { allow read: if isSignedIn(); allow write: if isAdmin("Studio"); }
     match /{path=**}/travelSubsidies/{id}{ allow read: if isSignedIn(); allow write: if isAdmin("TravelSubsidy"); }
     match /{path=**}/boards/{id}         { allow read: if isSignedIn(); allow write: if isSignedIn(); }
-
-    // 【録音・録画管理 (Recording)】
-    match /recordings/{id} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn() && request.resource.data.createdBy == request.auth.uid;
-      allow update: if isAdmin("Recording") || isCreatedByMe() || (
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['eventId', 'eventTitle', 'updatedAt']) && (
-          isAdmin("Event") ||
-          (isSignedIn() && (!('eventId' in resource.data) || resource.data.eventId == "" || resource.data.eventId == null))
-        )
-      );
-      allow delete: if isAdmin("Recording") || isCreatedByMe();
-    }
+    match /recordings/{id}               { allow read, write: if isSignedIn(); }
     
     // 【イシュー管理 (Issue / チケット)】
     match /issues/{id} {
