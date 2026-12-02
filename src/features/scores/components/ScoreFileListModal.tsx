@@ -63,6 +63,7 @@ export function ScoreFileListModal({
   const { user } = useAuth();
   const [pendingFile, setPendingFile] = useState<ScoreFile | null>(null);
   const [prefetchedUrl, setPrefetchedUrl] = useState<string | null>(null);
+  const [isVideoOpen, setIsVideoOpen] = useState(false);
   const prefetchPromiseRef = useRef<Promise<string> | null>(null);
 
   // YouTube ID 抽出
@@ -77,6 +78,13 @@ export function ScoreFileListModal({
     }
     return "";
   }, [youtubeId, referenceTrack]);
+
+  // モーダルを開き直した際・曲が変わった際はデフォルトで参考音源を閉じる
+  useEffect(() => {
+    if (!isOpen) {
+      setIsVideoOpen(false);
+    }
+  }, [isOpen, resolvedYoutubeId]);
 
   // ESCキーで閉じる
   useEffect(() => {
@@ -289,7 +297,7 @@ export function ScoreFileListModal({
             )}
           </div>
 
-          {resolvedYoutubeId && (
+          {resolvedYoutubeId && isVideoOpen && (
             <div className={styles.videoSection}>
               <div className={styles.videoHeader}>
                 <div className={styles.videoTitle}>
@@ -319,6 +327,18 @@ export function ScoreFileListModal({
           )}
 
           <div className={styles.modalFooter}>
+            {resolvedYoutubeId && (
+              <button
+                type="button"
+                className={`${styles.videoToggleButton} ${isVideoOpen ? styles.videoToggleButtonActive : ""}`}
+                onClick={() => setIsVideoOpen((prev) => !prev)}
+                aria-expanded={isVideoOpen}
+              >
+                <i className={`fa-brands fa-youtube ${styles.youtubeIcon}`} />
+                <span>参考音源</span>
+                <i className={`fa-solid ${isVideoOpen ? "fa-chevron-down" : "fa-chevron-up"} ${styles.toggleChevron}`} />
+              </button>
+            )}
             <button type="button" className={styles.closeButton} onClick={onClose}>
               閉じる
             </button>

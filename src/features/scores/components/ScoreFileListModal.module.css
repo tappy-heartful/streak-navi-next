@@ -234,13 +234,50 @@
 
 .modalFooter {
   display: flex;
-  justify-content: flex-end;
-  padding: 14px 20px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
   border-top: 1px solid var(--color-border, #e2e8f0);
   background: #f8fafc;
+  flex-shrink: 0;
+}
+
+.videoToggleButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  background: #ffffff;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 0.85rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+}
+
+.videoToggleButton:hover {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+.videoToggleButtonActive {
+  background: #fef2f2;
+  border-color: #ef4444;
+  color: #dc2626;
+}
+
+.toggleChevron {
+  font-size: 0.72rem;
+  opacity: 0.75;
 }
 
 .closeButton {
+  margin-left: auto;
   padding: 9px 20px;
   background: #64748b;
   color: #ffffff;
@@ -249,6 +286,7 @@
   font-weight: 600;
   font-size: 0.9rem;
   cursor: pointer;
+  white-space: nowrap;
   transition: background 0.2s ease;
 }
 
