@@ -39,7 +39,7 @@ import {
   unlinkRecordingFromEvent,
 } from "@/src/features/recording/api/recording-client-service";
 import { getRecordingCategoryLabel } from "@/src/features/recording/lib/recording-search-engine";
-import { getEffectiveSoloSections, buildSoloAssignmentsMap } from "@/src/features/assign/lib/solo-utils";
+import { getEffectiveSoloSections, buildSoloAssignmentsMap, normalizeSoloCount } from "@/src/features/assign/lib/solo-utils";
 import { SetlistConfirm } from "@/src/components/Setlist/SetlistConfirm";
 import styles from "./EventConfirm.module.css";
 
@@ -769,10 +769,17 @@ export function EventConfirmClient({ eventId, data }: Props) {
 
                           const soloLabels = songSoloSections.map(s => {
                             const secName = sectionsMap[s.sectionId] || s.sectionId;
+                            const count = normalizeSoloCount(s.count);
                             const assignedParts = soloAssignmentsMap[`${songId}__${s.sectionId}`] || [];
-                            return assignedParts.length > 0
-                              ? `${secName} (${assignedParts.join(", ")})`
-                              : secName;
+                            const countSuffix = count > 1 ? ` ×${count}` : "";
+                            if (assignedParts.length > 0) {
+                              const remaining = Math.max(0, count - assignedParts.length);
+                              const detail = remaining > 0
+                                ? `${assignedParts.join(", ")} / 未定${remaining}`
+                                : assignedParts.join(", ");
+                              return `${secName}${countSuffix} (${detail})`;
+                            }
+                            return `${secName}${countSuffix}`;
                           });
                           const soloParts = soloLabels.join(", ");
                           const featParts = Array.from(new Set(songFeatures.map(f => f.partName.trim()))).join(", ");

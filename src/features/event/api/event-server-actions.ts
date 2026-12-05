@@ -63,6 +63,7 @@ function toEventDoc(doc: FirebaseFirestore.DocumentSnapshot): Event {
           soloSections: d.soloSections.map((s: Record<string, unknown>) => ({
             songId: String(s.songId || ""),
             sectionId: String(s.sectionId || ""),
+            count: typeof s.count === "number" && s.count >= 1 ? Math.floor(s.count) : 1,
           })),
         }
       : {}),

@@ -13,6 +13,18 @@ export interface UnassignedSoloItem {
   songName: string;
   sectionId: string;
   sectionName: string;
+  requiredCount: number;
+  assignedCount: number;
+}
+
+/**
+ * EventSoloSection のソロ枠数を正規化（未指定・不正値は 1）
+ */
+export function normalizeSoloCount(count?: number): number {
+  if (typeof count === "number" && Number.isFinite(count) && count >= 1) {
+    return Math.floor(count);
+  }
+  return 1;
 }
 
 /**
@@ -53,7 +65,7 @@ export function resolvePartSectionId(
 }
 
 /**
- * 譜面マスタの solos（パート名ベース）から、イベント用のセクション単位ソロ（EventSoloSection[]）を抽出する
+ * 譜面マスタの solos（パート名ベース）から、イベント用のセクション単位ソロ（count付き）を抽出する
  */
 export function extractSoloSectionsFromScores(
   scores: Score[],
@@ -61,13 +73,20 @@ export function extractSoloSectionsFromScores(
   instrumentsMap?: Record<string, Instrument>
 ): EventSoloSection[] {
   const result: EventSoloSection[] = [];
-  const seen = new Set<string>();
+  const indexMap = new Map<string, number>();
 
   scores.forEach((score) => {
+    // 同一譜面内で同じ partName の重複を除いたうえでセクションごとにカウント
+    const seenParts = new Set<string>();
     (score.solos || []).forEach((s) => {
       const partName = (s.partName || "").trim();
-      let sectionId = "";
+      const partKey = partName.toLowerCase();
+      if (partKey) {
+        if (seenParts.has(partKey)) return;
+        seenParts.add(partKey);
+      }
 
+      let sectionId = "";
       if (s.instrumentId && instrumentsMap?.[s.instrumentId]?.sectionId) {
         sectionId = instrumentsMap[s.instrumentId].sectionId!;
       }
@@ -79,9 +98,15 @@ export function extractSoloSectionsFromScores(
 
       if (sectionId) {
         const key = `${score.id}__${sectionId}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          result.push({ songId: score.id, sectionId });
+        const existingIdx = indexMap.get(key);
+        if (existingIdx !== undefined) {
+          result[existingIdx] = {
+            ...result[existingIdx],
+            count: normalizeSoloCount(result[existingIdx].count) + 1,
+          };
+        } else {
+          indexMap.set(key, result.length);
+          result.push({ songId: score.id, sectionId, count: 1 });
         }
       }
     });
@@ -91,36 +116,60 @@ export function extractSoloSectionsFromScores(
 }
 
 /**
- * イベントにおける有効なソロセクション一覧を取得する
- * - soloSections が存在する場合（空配列含む）はそれを正とする
- * - 未移行の過去イベント（soloSections 未定義かつ旧 solos あり）は instrumentConfig から自動導出する
+ * イベントにおける有効なソロセクション一覧（count付き）を取得する
+ * - soloSections が存在する場合（空配列含む）はそれを正とし、同一(songId, sectionId)があれば合算する
+ * - 未移行の過去イベント（soloSections 未定義かつ旧 solos あり）は instrumentConfig から件数付きで自動導出する
  */
 export function getEffectiveSoloSections(
   event: Pick<Event, "soloSections" | "solos" | "instrumentConfig">,
   instrumentsMap?: Record<string, Instrument>
 ): EventSoloSection[] {
   if (Array.isArray(event.soloSections)) {
-    const seen = new Set<string>();
-    return event.soloSections.filter((s) => {
-      if (!s.songId || !s.sectionId) return false;
+    const merged: EventSoloSection[] = [];
+    const indexMap = new Map<string, number>();
+
+    event.soloSections.forEach((s) => {
+      if (!s.songId || !s.sectionId) return;
       const key = `${s.songId}__${s.sectionId}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
+      const count = normalizeSoloCount(s.count);
+      const existingIdx = indexMap.get(key);
+      if (existingIdx !== undefined) {
+        merged[existingIdx] = {
+          ...merged[existingIdx],
+          count: normalizeSoloCount(merged[existingIdx].count) + count,
+        };
+      } else {
+        indexMap.set(key, merged.length);
+        merged.push({ songId: s.songId, sectionId: s.sectionId, count });
+      }
     });
+    return merged;
   }
 
-  // 旧 solos からのフォールバック
+  // 旧 solos からのフォールバック（同一セクションに複数ソロがあれば count に反映）
   const result: EventSoloSection[] = [];
-  const seen = new Set<string>();
+  const indexMap = new Map<string, number>();
+  const seenParts = new Set<string>();
+
   (event.solos || []).forEach((s) => {
     if (!s.songId || !s.partName) return;
+    const partKey = `${s.songId}__${s.partName.trim().toLowerCase()}`;
+    if (seenParts.has(partKey)) return;
+    seenParts.add(partKey);
+
     const sectionId = resolvePartSectionId(s.partName, event.instrumentConfig, instrumentsMap);
     if (!sectionId) return;
+
     const key = `${s.songId}__${sectionId}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      result.push({ songId: s.songId, sectionId });
+    const existingIdx = indexMap.get(key);
+    if (existingIdx !== undefined) {
+      result[existingIdx] = {
+        ...result[existingIdx],
+        count: normalizeSoloCount(result[existingIdx].count) + 1,
+      };
+    } else {
+      indexMap.set(key, result.length);
+      result.push({ songId: s.songId, sectionId, count: 1 });
     }
   });
   return result;
@@ -208,7 +257,7 @@ export function buildSoloPartsSet(
 }
 
 /**
- * 譜割り保存時に、編集対象セクションのうちソロ（具体的な何番か）が未設定の曲を検出する
+ * 譜割り保存時に、編集対象セクションのうち割り当てソロ数に対して未設定の曲を検出する
  */
 export function findUnassignedSoloSongs(params: {
   event: Pick<Event, "setlist" | "soloSections" | "solos" | "instrumentConfig">;
@@ -251,9 +300,9 @@ export function findUnassignedSoloSongs(params: {
       (s) => s.songId === songId && editableSet.has(s.sectionId)
     );
 
-    targetSections.forEach(({ sectionId }) => {
+    targetSections.forEach(({ sectionId, count }) => {
+      const requiredCount = normalizeSoloCount(count);
       const assignedParts = (soloAssignmentsMap[`${songId}__${sectionId}`] || []).filter(Boolean);
-      // このイベントの楽器構成に存在する有効なパート名のみカウント
       const validSectionPartNames = new Set(
         (event.instrumentConfig?.[sectionId] || []).map((p) => p.partName)
       );
@@ -261,13 +310,15 @@ export function findUnassignedSoloSongs(params: {
         (p) => validSectionPartNames.size === 0 || validSectionPartNames.has(p)
       );
 
-      if (validAssigned.length === 0) {
+      if (validAssigned.length < requiredCount) {
         const score = scoresMap[songId];
         missing.push({
           songId,
           songName: score?.abbreviation || score?.title || "曲名不明",
           sectionId,
           sectionName: sectionsMap[sectionId]?.name || sectionId,
+          requiredCount,
+          assignedCount: validAssigned.length,
         });
       }
     });
@@ -280,7 +331,12 @@ export function findUnassignedSoloSongs(params: {
  * ソロ未設定時の確認ダイアログ用メッセージを生成する
  */
 export function buildUnassignedSoloConfirmMessage(missing: UnassignedSoloItem[]): string {
-  const lines = missing.map((item) => `・${item.songName}（${item.sectionName}）`);
+  const lines = missing.map((item) => {
+    if (item.requiredCount > 1) {
+      return `・${item.songName}（${item.sectionName}：${item.assignedCount}/${item.requiredCount}枠 設定済）`;
+    }
+    return `・${item.songName}（${item.sectionName}）`;
+  });
   return (
     `ソロ（何番が担当するか）が未設定の曲があります。\n\n` +
     `${lines.join("\n")}\n\n` +

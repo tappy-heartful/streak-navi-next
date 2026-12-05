@@ -314,10 +314,11 @@ export interface EventSolo {
   partName: string;
 }
 
-/** イベント画面で設定する「どの曲のどのパート(sectionId)にソロがあるか」 */
+/** イベント画面で設定する「どの曲のどのパート(sectionId)にソロがいくつあるか」 */
 export interface EventSoloSection {
   songId: string;
   sectionId: string;
+  count?: number; // 1曲の中でこのセクションに割り当てられたソロ数（未指定時は1）
 }
 
 /** 専用コレクション `eventSolos` に保存する「どの曲のどのパートの何番(partName)がソロを担当するか」 */

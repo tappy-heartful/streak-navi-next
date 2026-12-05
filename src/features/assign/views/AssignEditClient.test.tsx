@@ -82,9 +82,13 @@ const sampleEvent: Event = {
       { partName: "As1", instrumentId: "as" },
       { partName: "Ts1", instrumentId: "ts" },
     ],
+    "3": [
+      { partName: "Tp2", instrumentId: "tp" },
+    ],
   },
   soloSections: [
-    { songId: "song1", sectionId: "1" },
+    { songId: "song1", sectionId: "1", count: 1 },
+    { songId: "song1", sectionId: "3", count: 1 },
   ],
 };
 
@@ -106,17 +110,41 @@ const sampleMasterData: {
       sectionId: "1",
       instrumentIds: ["as", "ts"],
     },
+    user2: {
+      id: "user2",
+      displayName: "花子",
+      abbreviation: "花子",
+      sectionId: "1",
+      instrumentIds: ["as"],
+    },
+    user3: {
+      id: "user3",
+      displayName: "太郎",
+      abbreviation: "太郎",
+      sectionId: "3",
+      instrumentIds: ["tp"],
+    },
   },
   sections: {
     "1": { id: "1", name: "🎷サックス" },
+    "3": { id: "3", name: "🎺トランペット" },
   },
   instruments: {
     as: { id: "as", name: "Alto Sax", sectionId: "1" },
     ts: { id: "ts", name: "Tenor Sax", sectionId: "1" },
+    tp: { id: "tp", name: "Trumpet", sectionId: "3" },
   },
 };
 
 const sampleAssigns: Assign[] = [
+  {
+    id: "ev1_song1_As1",
+    eventId: "ev1",
+    songId: "song1",
+    partName: "As1",
+    userId: "user2",
+    assignValue: "花子",
+  },
   {
     id: "ev1_song1_Ts1",
     eventId: "ev1",
@@ -125,11 +153,54 @@ const sampleAssigns: Assign[] = [
     userId: "user1",
     assignValue: "たぴ",
   },
+  {
+    id: "ev1_song1_Tp2",
+    eventId: "ev1",
+    songId: "song1",
+    partName: "Tp2",
+    userId: "user3",
+    assignValue: "太郎",
+  },
 ];
 
-describe("AssignEditClient（ソロ番手設定と未設定確認ダイアログ）", () => {
+describe("AssignEditClient（ソロ設定カードと未設定確認ダイアログ）", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("ソロ設定は表内ではなく小計の前の別カードに配置され、割り当てソロ数と既に決まっている人が表示される", () => {
+    const existingSolos: SoloAssignment[] = [
+      { id: "ev1_song1_1", eventId: "ev1", songId: "song1", sectionId: "1", partNames: ["Ts1"] },
+      { id: "ev1_song1_3", eventId: "ev1", songId: "song1", sectionId: "3", partNames: ["Tp2"] },
+    ];
+
+    render(
+      <AssignEditClient
+        event={sampleEvent}
+        initialAssigns={sampleAssigns}
+        initialEventSolos={existingSolos}
+        masterData={sampleMasterData}
+      />
+    );
+
+    const table = screen.getByRole("table");
+    const soloCard = screen.getByRole("region", { name: "ソロ設定" });
+    const summaryHeading = screen.getByRole("heading", { name: /🎷サックス 小計/ });
+
+    // 表内にはソロ設定トグルボタンが存在しない
+    expect(table.querySelector("button")).toBeNull();
+
+    // DOM順序: 表 -> ソロ設定カード -> 小計
+    expect(table.compareDocumentPosition(soloCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(soloCard.compareDocumentPosition(summaryHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // 該当セクションのこの曲に割り当てられたソロ数が表示される
+    expect(soloCard.textContent).toContain("🎷サックスのこの曲のソロ数: 1枠");
+
+    // 既にソロが決まっている人（自パート・他パート双方）が表示される
+    expect(soloCard.textContent).toContain("既にソロが決まっている人");
+    expect(soloCard.textContent).toContain("Ts1 (たぴ)");
+    expect(soloCard.textContent).toContain("🎺トランペット: Tp2(太郎)");
   });
 
   it("ソロ未設定の曲がある状態で更新ボタンを押すと未設定確認ダイアログが表示され、キャンセル時は保存されない", async () => {
@@ -146,9 +217,9 @@ describe("AssignEditClient（ソロ番手設定と未設定確認ダイアログ
 
     // 未設定バッジが表示されている
     expect(screen.getByText("Solo未設定")).toBeInTheDocument();
-    // ソロ対象曲(song1)にはソロトグルボタンが表示され、非対象曲(song2)には表示されない
-    expect(screen.getByLabelText("A Train Ts1 のソロ設定")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Sing Ts1 のソロ設定")).not.toBeInTheDocument();
+    // ソロ設定カード内に song1 の番手ボタンが表示され、非対象曲 song2 には表示されない
+    expect(screen.getByLabelText("A Train 🎷サックス Ts1 のソロ設定")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Sing 🎷サックス Ts1 のソロ設定")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "更新する" }));
 
@@ -162,7 +233,7 @@ describe("AssignEditClient（ソロ番手設定と未設定確認ダイアログ
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  it("譜割り編集画面でソロ番手(Ts1)をONにして更新すると通常確認ダイアログになり、eventSolosに保存される", async () => {
+  it("ソロ設定カードでソロ番手(Ts1)をONにして更新すると通常確認ダイアログになり、eventSolosに保存される", async () => {
     mockShowDialog
       .mockResolvedValueOnce(true) // 更新確認OK
       .mockResolvedValueOnce(true); // 完了ダイアログOK
@@ -176,15 +247,12 @@ describe("AssignEditClient（ソロ番手設定と未設定確認ダイアログ
       />
     );
 
-    // Ts1 をソロに設定
-    const soloToggle = screen.getByLabelText("A Train Ts1 のソロ設定");
+    const soloToggle = screen.getByLabelText("A Train 🎷サックス Ts1 のソロ設定");
     fireEvent.click(soloToggle);
 
-    // 未設定バッジが消え、ボタンがアクティブになる
     expect(screen.queryByText("Solo未設定")).not.toBeInTheDocument();
     expect(soloToggle).toHaveAttribute("aria-pressed", "true");
 
-    // 更新ボタン押下
     fireEvent.click(screen.getByRole("button", { name: "更新する" }));
 
     await waitFor(() => {
@@ -192,6 +260,51 @@ describe("AssignEditClient（ソロ番手設定と未設定確認ダイアログ
     });
     expect(mockShowDialog).toHaveBeenCalledWith("譜割りを更新しますか？");
     expect(mockPush).toHaveBeenCalledWith("/assign/confirm?eventId=ev1");
+  });
+
+  it("1曲1パートに複数ソロ枠(count: 2)がある場合、1枠のみ設定だと未設定確認が出て、2枠設定すると通常確認で複数番手が保存される", async () => {
+    const multiSoloEvent: Event = {
+      ...sampleEvent,
+      soloSections: [{ songId: "song1", sectionId: "1", count: 2 }],
+    };
+    mockShowDialog
+      .mockResolvedValueOnce(false) // 1枠目の未設定確認キャンセル
+      .mockResolvedValueOnce(true)  // 2枠設定後の通常確認OK
+      .mockResolvedValueOnce(true); // 完了ダイアログOK
+
+    render(
+      <AssignEditClient
+        event={multiSoloEvent}
+        initialAssigns={sampleAssigns}
+        initialEventSolos={[]}
+        masterData={sampleMasterData}
+      />
+    );
+
+    const soloCard = screen.getByRole("region", { name: "ソロ設定" });
+    expect(soloCard.textContent).toContain("🎷サックスのこの曲のソロ数: 2枠");
+
+    // 1枠目のみ選択（Ts1）
+    fireEvent.click(screen.getByLabelText("A Train 🎷サックス Ts1 のソロ設定"));
+    expect(soloCard.textContent).toContain("あと1枠未設定 (1/2)");
+
+    // 1枠不足で更新すると未設定確認ダイアログ
+    fireEvent.click(screen.getByRole("button", { name: "更新する" }));
+    await waitFor(() => {
+      expect(mockShowDialog).toHaveBeenCalledTimes(1);
+    });
+    expect(mockShowDialog.mock.calls[0][0] as string).toContain("A Train（🎷サックス：1/2枠 設定済）");
+
+    // 2枠目を選択（As1）
+    fireEvent.click(screen.getByLabelText("A Train 🎷サックス As1 のソロ設定"));
+    expect(soloCard.textContent).toContain("設定済 (2/2)");
+    expect(screen.queryByText("Solo未設定")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "更新する" }));
+    await waitFor(() => {
+      expect(mockSaveEventSolo).toHaveBeenCalledWith("ev1", "song1", "1", ["As1", "Ts1"]);
+    });
+    expect(mockShowDialog).toHaveBeenNthCalledWith(2, "譜割りを更新しますか？");
   });
 
   it("既存のeventSolosデータを引き継いで初期表示し、解除するとdeleteEventSoloが呼ばれる", async () => {
@@ -211,11 +324,10 @@ describe("AssignEditClient（ソロ番手設定と未設定確認ダイアログ
       />
     );
 
-    const soloToggle = screen.getByLabelText("A Train Ts1 のソロ設定");
+    const soloToggle = screen.getByLabelText("A Train 🎷サックス Ts1 のソロ設定");
     expect(soloToggle).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByText("Solo未設定")).not.toBeInTheDocument();
 
-    // ソロを解除
     fireEvent.click(soloToggle);
     expect(soloToggle).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByText("Solo未設定")).toBeInTheDocument();

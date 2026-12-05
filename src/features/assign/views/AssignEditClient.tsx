@@ -20,6 +20,7 @@ import {
   buildUnassignedSoloConfirmMessage,
   findUnassignedSoloSongs,
   getEffectiveSoloSections,
+  normalizeSoloCount,
 } from "@/src/features/assign/lib/solo-utils";
 
 type Props = {
@@ -127,15 +128,10 @@ export function AssignEditClient({ event, initialAssigns, initialEventSolos = []
     return `https://www.youtube.com/watch_videos?video_ids=${Array.from(videoIds).join(",")}`;
   }, [event.setlist, masterData.scores]);
 
-  // イベント設定のソロ対象セクション (songId__sectionId)
+  // イベント設定のソロ対象セクション (songId, sectionId, count)
   const effectiveSoloSections = useMemo(
     () => getEffectiveSoloSections(event, masterData.instruments),
     [event, masterData.instruments]
-  );
-
-  const soloSectionsSet = useMemo(
-    () => new Set(effectiveSoloSections.map(s => `${s.songId}__${s.sectionId}`)),
-    [effectiveSoloSections]
   );
 
   // ソロ判定用のSet (songId__partName) - soloMap の編集にリアルタイム連動
@@ -162,6 +158,156 @@ export function AssignEditClient({ event, initialAssigns, initialEventSolos = []
     () => new Set(unassignedSoloSongs.map(item => item.songId)),
     [unassignedSoloSongs]
   );
+
+  // メンバーごとの現在のソロ曲数マップ（全セクション合算、リアルタイム連動）
+  const memberSoloCountMap = useMemo(() => {
+    const counts: Record<string, number> = {};
+    const songIds = new Set(event.setlist?.flatMap(g => g.songIds) || []);
+    songIds.forEach(songId => {
+      const songParts = currentMap[songId] || {};
+      Object.entries(songParts).forEach(([partName, userId]) => {
+        if (!userId || userId === "ー") return;
+        if (solosSet.has(`${songId}__${partName}`)) {
+          counts[userId] = (counts[userId] || 0) + 1;
+        }
+      });
+    });
+    return counts;
+  }, [event.setlist, currentMap, solosSet]);
+
+  // 編集対象セクションで既にソロが決まっているメンバー一覧
+  const decidedSoloMembersInEditableSections = useMemo(() => {
+    const memberCounts: Record<string, { userId: string; name: string; soloCount: number }> = {};
+    const songIds = new Set(event.setlist?.flatMap(g => g.songIds) || []);
+    editableSectionIds.forEach(secId => {
+      const partConfigs = event.instrumentConfig?.[secId] || [];
+      songIds.forEach(songId => {
+        const songParts = currentMap[songId] || {};
+        partConfigs.forEach(p => {
+          const userId = songParts[p.partName];
+          if (!userId || userId === "ー") return;
+          if (!solosSet.has(`${songId}__${p.partName}`)) return;
+          const u = masterData.users[userId];
+          const name = u ? (u.abbreviation || u.displayName || "？") : userId;
+          if (!memberCounts[userId]) {
+            memberCounts[userId] = { userId, name, soloCount: 0 };
+          }
+          memberCounts[userId].soloCount += 1;
+        });
+      });
+    });
+    return Object.values(memberCounts).sort((a, b) => {
+      if (b.soloCount !== a.soloCount) return b.soloCount - a.soloCount;
+      return a.name.localeCompare(b.name, "ja");
+    });
+  }, [event.setlist, event.instrumentConfig, editableSectionIds, currentMap, solosSet, masterData.users]);
+
+  // ソロ設定カード用の表示アイテム（セットリスト順・編集対象セクション）
+  const soloCardItems = useMemo(() => {
+    const editableSet = new Set(editableSectionIds);
+    const orderedSongs: { songId: string; groupTitle: string }[] = [];
+    const seenSongIds = new Set<string>();
+
+    (event.setlist || []).forEach(group => {
+      (group.songIds || []).forEach(songId => {
+        if (songId && !seenSongIds.has(songId)) {
+          seenSongIds.add(songId);
+          orderedSongs.push({ songId, groupTitle: group.title || "" });
+        }
+      });
+    });
+    effectiveSoloSections.forEach(s => {
+      if (s.songId && !seenSongIds.has(s.songId)) {
+        seenSongIds.add(s.songId);
+        orderedSongs.push({ songId: s.songId, groupTitle: "" });
+      }
+    });
+
+    const items: {
+      key: string;
+      songId: string;
+      songLabel: string;
+      groupTitle: string;
+      sectionId: string;
+      sectionName: string;
+      requiredCount: number;
+      sectionParts: { partName: string; instrumentId?: string }[];
+      selectedParts: string[];
+      otherSectionDecided: {
+        sectionId: string;
+        sectionName: string;
+        parts: { partName: string; memberName: string }[];
+      }[];
+    }[] = [];
+
+    orderedSongs.forEach(({ songId, groupTitle }) => {
+      const score = masterData.scores[songId];
+      const songLabel = score?.abbreviation || score?.title || "曲名不明";
+      const songAllSolos = effectiveSoloSections.filter(s => s.songId === songId);
+      const songEditableSolos = songAllSolos.filter(s => editableSet.has(s.sectionId));
+
+      songEditableSolos.forEach(s => {
+        const sectionParts = (event.instrumentConfig?.[s.sectionId] || []).filter(p => Boolean(p.partName));
+        const validPartNames = new Set(sectionParts.map(p => p.partName));
+        const selectedParts = (soloMap[`${songId}__${s.sectionId}`] || []).filter(p =>
+          validPartNames.size === 0 ? Boolean(p) : validPartNames.has(p)
+        );
+
+        // 同じ曲で他セクションに既にソロが決まっている人を収集
+        const otherSectionDecided = songAllSolos
+          .filter(other => other.sectionId !== s.sectionId)
+          .map(other => {
+            const otherParts = soloMap[`${songId}__${other.sectionId}`] || [];
+            if (otherParts.length === 0) return null;
+            return {
+              sectionId: other.sectionId,
+              sectionName: masterData.sections[other.sectionId]?.name || other.sectionId,
+              parts: otherParts.map(partName => {
+                const uid = currentMap[songId]?.[partName] || "";
+                const u = uid && uid !== "ー" ? masterData.users[uid] : undefined;
+                const memberName = u ? (u.abbreviation || u.displayName || "？") : (uid && uid !== "ー" ? uid : "未割当");
+                return { partName, memberName };
+              }),
+            };
+          })
+          .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+
+        items.push({
+          key: `${songId}__${s.sectionId}`,
+          songId,
+          songLabel,
+          groupTitle,
+          sectionId: s.sectionId,
+          sectionName: masterData.sections[s.sectionId]?.name || s.sectionId,
+          requiredCount: normalizeSoloCount(s.count),
+          sectionParts,
+          selectedParts,
+          otherSectionDecided,
+        });
+      });
+    });
+
+    return items;
+  }, [
+    editableSectionIds,
+    event.setlist,
+    event.instrumentConfig,
+    effectiveSoloSections,
+    masterData.scores,
+    masterData.sections,
+    masterData.users,
+    soloMap,
+    currentMap,
+  ]);
+
+  const soloCardProgress = useMemo(() => {
+    const totalRequired = soloCardItems.reduce((acc, item) => acc + item.requiredCount, 0);
+    const totalFilled = soloCardItems.reduce(
+      (acc, item) => acc + Math.min(item.selectedParts.length, item.requiredCount),
+      0
+    );
+    return { totalRequired, totalFilled };
+  }, [soloCardItems]);
 
   // フィーチャー判定用のSet (songId__partName)
   const featuresSet = useMemo(() => {
@@ -764,7 +910,6 @@ export function AssignEditClient({ event, initialAssigns, initialEventSolos = []
                             entry.parts.map(p => {
                               const val = currentMap[songId]?.[p.partName] || "";
                               const candidates = p.instrumentId ? (usersByInstrument[p.instrumentId] || []) : [];
-                              const isSectionSoloTarget = soloSectionsSet.has(`${songId}__${entry.sectionId}`);
                               const isSolo = solosSet.has(`${songId}__${p.partName}`);
                               const isFeature = featuresSet.has(`${songId}__${p.partName}`);
                               const cellClass = isFeature ? styles.featureCell : isSolo ? styles.soloCell : "";
@@ -773,18 +918,7 @@ export function AssignEditClient({ event, initialAssigns, initialEventSolos = []
                                 <td key={`${entry.sectionId}_${p.partName}`} className={`${styles.assignCell} ${cellClass}`}>
                                   <div className={styles.cellContent}>
                                     {isFeature && <span className={styles.featureBadge}>Feat</span>}
-                                    {isSectionSoloTarget && (
-                                      <button
-                                        type="button"
-                                        className={`${styles.soloToggleBtn} ${isSolo ? styles.soloToggleActive : ""}`}
-                                        onClick={() => handleToggleSolo(songId, entry.sectionId, p.partName)}
-                                        aria-pressed={isSolo}
-                                        aria-label={`${songLabel} ${p.partName} のソロ設定`}
-                                        title={isSolo ? "タップしてソロを解除" : "タップしてこの番手をソロに設定"}
-                                      >
-                                        {isSolo ? "★ Solo" : "☆ Solo"}
-                                      </button>
-                                    )}
+                                    {isSolo && <span className={styles.soloBadge}>Solo</span>}
                                     <select
                                       className={`${styles.assignSelect} ${selectClass}`}
                                       value={val}
@@ -811,6 +945,177 @@ export function AssignEditClient({ event, initialAssigns, initialEventSolos = []
             </table>
           </div>
         </div>
+
+        {/* ソロ設定カード（小計の前） */}
+        {soloCardItems.length > 0 && (
+          <section className={styles.soloCardWrapper} aria-label="ソロ設定">
+            <div className={styles.soloCardHeader}>
+              <h3>
+                <i className="fa-solid fa-star" aria-hidden="true" />
+                ソロ設定
+              </h3>
+              <span
+                className={`${styles.soloProgressBadge} ${
+                  soloCardProgress.totalFilled >= soloCardProgress.totalRequired
+                    ? styles.soloProgressComplete
+                    : styles.soloProgressPending
+                }`}
+              >
+                {soloCardProgress.totalFilled}/{soloCardProgress.totalRequired}枠 設定済
+              </span>
+            </div>
+
+            <p className={styles.soloCardHint}>
+              イベントで設定されたソロ枠に対して、担当する番手をタップして選択してください（複数ソロがある曲は複数選択できます）。
+            </p>
+
+            {/* 既にソロが決まっているメンバー一覧 */}
+            <div className={styles.decidedSoloSummaryBox}>
+              <div className={styles.decidedSoloSummaryTitle}>
+                <i className="fa-solid fa-users" aria-hidden="true" />
+                <span>既にソロが決まっている人</span>
+              </div>
+              {decidedSoloMembersInEditableSections.length > 0 ? (
+                <div className={styles.decidedSoloMemberList}>
+                  {decidedSoloMembersInEditableSections.map(m => (
+                    <button
+                      key={m.userId}
+                      type="button"
+                      className={styles.decidedSoloMemberChip}
+                      onClick={() => setSelectedMemberModal({ name: m.name, userId: m.userId })}
+                      title={`${m.name}の担当曲とソロを表示`}
+                    >
+                      <span className={styles.decidedSoloMemberName}>{m.name}</span>
+                      <span className={styles.decidedSoloMemberCount}>{m.soloCount}曲</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className={styles.decidedSoloEmptyText}>
+                  まだソロが設定されているメンバーはいません
+                </p>
+              )}
+            </div>
+
+            {/* 曲×セクションごとのソロ設定リスト */}
+            <div className={styles.soloSongList}>
+              {soloCardItems.map(item => {
+                const assignedCount = item.selectedParts.length;
+                const remainingCount = Math.max(0, item.requiredCount - assignedCount);
+                const isFulfilled = assignedCount >= item.requiredCount;
+
+                const ownDecidedEntries = item.selectedParts.map(partName => {
+                  const uid = currentMap[item.songId]?.[partName] || "";
+                  const u = uid && uid !== "ー" ? masterData.users[uid] : undefined;
+                  const memberName = u
+                    ? (u.abbreviation || u.displayName || "？")
+                    : (uid && uid !== "ー" ? uid : "譜割り未設定");
+                  return { partName, memberName };
+                });
+
+                return (
+                  <div
+                    key={item.key}
+                    className={`${styles.soloSongCard} ${!isFulfilled ? styles.soloSongCardPending : ""}`}
+                  >
+                    <div className={styles.soloSongCardTop}>
+                      <div className={styles.soloSongTitleRow}>
+                        <span className={styles.soloSongName}>{item.songLabel}</span>
+                        {item.groupTitle && (
+                          <span className={styles.soloGroupTag}>{item.groupTitle}</span>
+                        )}
+                      </div>
+                      <div className={styles.soloSlotMetaRow}>
+                        <span className={styles.soloSectionSlotText}>
+                          {item.sectionName}のこの曲のソロ数: <strong>{item.requiredCount}</strong>枠
+                        </span>
+                        <span
+                          className={`${styles.soloItemStatusBadge} ${
+                            isFulfilled ? styles.soloItemStatusDone : styles.soloItemStatusMissing
+                          }`}
+                        >
+                          {isFulfilled
+                            ? `設定済 (${assignedCount}/${item.requiredCount})`
+                            : `あと${remainingCount}枠未設定 (${assignedCount}/${item.requiredCount})`}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* この曲で既に決まっているソロ担当者 */}
+                    {(ownDecidedEntries.length > 0 || item.otherSectionDecided.length > 0) && (
+                      <div className={styles.soloSongDecidedArea}>
+                        {ownDecidedEntries.length > 0 && (
+                          <div className={styles.soloSongDecidedRow}>
+                            <span className={styles.soloSongDecidedLabel}>決定済:</span>
+                            <div className={styles.soloSongDecidedChips}>
+                              {ownDecidedEntries.map(entry => (
+                                <span key={entry.partName} className={styles.soloDecidedOwnChip}>
+                                  {entry.partName} ({entry.memberName})
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {item.otherSectionDecided.length > 0 && (
+                          <div className={styles.soloSongDecidedRow}>
+                            <span className={styles.soloSongDecidedLabel}>他パート決定済:</span>
+                            <div className={styles.soloSongDecidedChips}>
+                              {item.otherSectionDecided.map(other => (
+                                <span key={other.sectionId} className={styles.soloDecidedOtherChip}>
+                                  {other.sectionName}:{" "}
+                                  {other.parts.map(p => `${p.partName}(${p.memberName})`).join(", ")}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 番手選択ボタン群 */}
+                    <div className={styles.soloPartButtonGrid}>
+                      {item.sectionParts.map(p => {
+                        const isSelected = item.selectedParts.includes(p.partName);
+                        const assignedUid = currentMap[item.songId]?.[p.partName] || "";
+                        const assignedUser =
+                          assignedUid && assignedUid !== "ー" ? masterData.users[assignedUid] : undefined;
+                        const assignedName = assignedUser
+                          ? (assignedUser.abbreviation || assignedUser.displayName || "？")
+                          : (assignedUid && assignedUid !== "ー" ? assignedUid : "未割当");
+                        const totalMemberSolos =
+                          assignedUid && assignedUid !== "ー" ? (memberSoloCountMap[assignedUid] || 0) : 0;
+
+                        return (
+                          <button
+                            key={p.partName}
+                            type="button"
+                            className={`${styles.soloPartBtn} ${isSelected ? styles.soloPartBtnActive : ""}`}
+                            onClick={() => handleToggleSolo(item.songId, item.sectionId, p.partName)}
+                            aria-pressed={isSelected}
+                            aria-label={`${item.songLabel} ${item.sectionName} ${p.partName} のソロ設定`}
+                          >
+                            <span className={styles.soloPartBtnTop}>
+                              <span className={styles.soloPartStar} aria-hidden="true">
+                                {isSelected ? "★" : "☆"}
+                              </span>
+                              <span className={styles.soloPartName}>{p.partName}</span>
+                            </span>
+                            <span className={styles.soloPartMemberRow}>
+                              <span className={styles.soloPartMemberName}>{assignedName}</span>
+                              {totalMemberSolos > 0 && (
+                                <span className={styles.soloPartMemberTotal}>計{totalMemberSolos}</span>
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* リアルタイム小計 */}
         <div className={styles.summaryWrapper}>

@@ -9,7 +9,7 @@ import { FormFooter } from "@/src/components/Form/FormFooter";
 import { Modal } from "@/src/components/Modal";
 import { Event, Score, Section, Instrument, Studio, SetlistGroup, InstrumentPart, Prefecture, Municipality, EventSoloSection, EventFeature } from "@/src/lib/firestore/types";
 import { addEvent, updateEvent } from "@/src/features/event/api/event-client-service";
-import { extractSoloSectionsFromScores, getEffectiveSoloSections } from "@/src/features/assign/lib/solo-utils";
+import { extractSoloSectionsFromScores, getEffectiveSoloSections, normalizeSoloCount } from "@/src/features/assign/lib/solo-utils";
 import { showDialog, showSpinner, hideSpinner, dotDateToHyphen, hyphenDateToDot, format } from "@/src/lib/functions";
 import { SetlistEdit } from "@/src/components/Setlist/SetlistEdit";
 import { collection, getDocs } from "firebase/firestore";
@@ -422,10 +422,15 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
     setSoloSections(extracted.newSoloSections);
     setFeatures(extracted.newFeatures);
 
+    const totalExtractedSoloSlots = extracted.newSoloSections.reduce(
+      (acc, s) => acc + normalizeSoloCount(s.count),
+      0
+    );
+
     await showDialog(
       `セットリストから反映が完了しました！\n` +
       `・楽器構成: ${totalParts}パート\n` +
-      `・ソロ（パート単位）: ${extracted.newSoloSections.length}件\n` +
+      `・ソロ（パート単位）: ${totalExtractedSoloSlots}枠\n` +
       `・フィーチャー: ${extracted.newFeatures.length}件`,
       true
     );
@@ -564,7 +569,15 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
       allowAssign,
       setlist,
       instrumentConfig: instrConfig,
-      soloSections: allowAssign ? soloSections.filter(s => s.songId && s.sectionId) : [],
+      soloSections: allowAssign
+        ? soloSections
+            .filter(s => s.songId && s.sectionId)
+            .map(s => ({
+              songId: s.songId,
+              sectionId: s.sectionId,
+              count: normalizeSoloCount(s.count),
+            }))
+        : [],
       features: allowAssign ? features.filter(f => f.songId && f.partName) : [],
       isVenueReserved,
       createdBy: initialEvent?.createdBy || userData?.displayName || "",
@@ -1041,7 +1054,7 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
                 <i className="fa-solid fa-sliders" /> ソロ・フィーチャーを設定する
               </button>
               <div style={{ fontSize: "13px", color: "#475569" }}>
-                <span>ソロ: <strong>{soloSections.length}</strong>箇所</span>
+                <span>ソロ: <strong>{soloSections.reduce((acc, s) => acc + normalizeSoloCount(s.count), 0)}</strong>箇所</span>
                 <span style={{ margin: "0 6px" }}>/</span>
                 <span>Feat: <strong>{features.length}</strong>箇所</span>
               </div>
@@ -1069,6 +1082,7 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
                       <span style={{ fontWeight: 700, color: "#1e293b" }}>{songName}:</span>
                       {songSoloSections.map(s => {
                         const secName = sections.find(sec => sec.id === s.sectionId)?.name || s.sectionId;
+                        const count = normalizeSoloCount(s.count);
                         return (
                           <span key={s.sectionId} style={{
                             backgroundColor: "#fef08a",
@@ -1077,7 +1091,7 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
                             borderRadius: "4px",
                             fontWeight: 600
                           }}>
-                            Solo: {secName}
+                            Solo: {secName}{count > 1 ? ` ×${count}` : ""}
                           </span>
                         );
                       })}

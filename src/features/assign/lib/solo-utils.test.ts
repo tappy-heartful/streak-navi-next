@@ -78,8 +78,8 @@ describe("solo-utils", () => {
         sampleInstrumentsMap
       );
       expect(extracted).toEqual([
-        { songId: "song1", sectionId: "4" },
-        { songId: "song1", sectionId: "1" },
+        { songId: "song1", sectionId: "4", count: 2 },
+        { songId: "song1", sectionId: "1", count: 1 },
       ]);
     });
   });
@@ -91,10 +91,10 @@ describe("solo-utils", () => {
         soloSections: [{ songId: "song1", sectionId: "1" }],
         solos: [{ songId: "song2", partName: "Tp2" }],
       };
-      expect(getEffectiveSoloSections(event)).toEqual([{ songId: "song1", sectionId: "1" }]);
+      expect(getEffectiveSoloSections(event)).toEqual([{ songId: "song1", sectionId: "1", count: 1 }]);
     });
 
-    it("soloSectionsが未定義の過去イベントでは旧solosから自動導出する", () => {
+    it("soloSectionsが未定義の過去イベントでは旧solosから同一セクション複数ソロ枠数も含めて自動導出する", () => {
       const event: Pick<Event, "soloSections" | "solos" | "instrumentConfig"> = {
         instrumentConfig: sampleInstrumentConfig,
         solos: [
@@ -104,8 +104,8 @@ describe("solo-utils", () => {
         ],
       };
       expect(getEffectiveSoloSections(event)).toEqual([
-        { songId: "song1", sectionId: "4" },
-        { songId: "song2", sectionId: "3" },
+        { songId: "song1", sectionId: "4", count: 2 },
+        { songId: "song2", sectionId: "3", count: 1 },
       ]);
     });
   });
@@ -175,8 +175,49 @@ describe("solo-utils", () => {
           songName: "Sing",
           sectionId: "1",
           sectionName: "🎷サックス",
+          requiredCount: 1,
+          assignedCount: 0,
         },
       ]);
+    });
+
+    it("1曲1パートに複数ソロ枠(count > 1)がある場合、必要数未満なら未設定として検出し進捗をメッセージに含める", () => {
+      const multiSoloEvent: Pick<Event, "setlist" | "soloSections" | "solos" | "instrumentConfig"> = {
+        setlist: [{ title: "1st", songIds: ["song1"] }],
+        instrumentConfig: sampleInstrumentConfig,
+        soloSections: [{ songId: "song1", sectionId: "4", count: 3 }],
+      };
+
+      const partialMissing = findUnassignedSoloSongs({
+        event: multiSoloEvent,
+        soloAssignmentsMap: { song1__4: ["Pf"] },
+        editableSectionIds: ["4"],
+        scoresMap: sampleScoresMap,
+        sectionsMap: sampleSectionsMap,
+      });
+
+      expect(partialMissing).toEqual([
+        {
+          songId: "song1",
+          songName: "A Train",
+          sectionId: "4",
+          sectionName: "🎹リズム",
+          requiredCount: 3,
+          assignedCount: 1,
+        },
+      ]);
+
+      const msg = buildUnassignedSoloConfirmMessage(partialMissing);
+      expect(msg).toContain("A Train（🎹リズム：1/3枠 設定済）");
+
+      const fullAssigned = findUnassignedSoloSongs({
+        event: multiSoloEvent,
+        soloAssignmentsMap: { song1__4: ["Pf", "Ba", "Gt"] },
+        editableSectionIds: ["4"],
+        scoresMap: sampleScoresMap,
+        sectionsMap: sampleSectionsMap,
+      });
+      expect(fullAssigned).toEqual([]);
     });
 
     it("編集対象セクションの全ソロ曲が設定済みなら空配列を返す", () => {
@@ -196,7 +237,14 @@ describe("solo-utils", () => {
 
     it("確認ダイアログメッセージに曲名とセクション名が含まれる", () => {
       const msg = buildUnassignedSoloConfirmMessage([
-        { songId: "song2", songName: "Sing", sectionId: "1", sectionName: "🎷サックス" },
+        {
+          songId: "song2",
+          songName: "Sing",
+          sectionId: "1",
+          sectionName: "🎷サックス",
+          requiredCount: 1,
+          assignedCount: 0,
+        },
       ]);
       expect(msg).toContain("Sing（🎷サックス）");
       expect(msg).toContain("このまま譜割りを更新しますか？");

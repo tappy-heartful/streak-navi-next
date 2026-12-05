@@ -71,10 +71,50 @@ describe("SoloFeatureModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "設定を反映する" }));
 
     expect(onSave).toHaveBeenCalledWith(
-      [{ songId: "song1", sectionId: "1" }],
+      [{ songId: "song1", sectionId: "1", count: 1 }],
       [{ songId: "song1", partName: "Tp2" }]
     );
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("1曲の中で同一パート（セクション）に複数ソロ枠を設定・増減できる", () => {
+    const onSave = vi.fn();
+    const onClose = vi.fn();
+
+    render(
+      <SoloFeatureModal
+        isOpen={true}
+        onClose={onClose}
+        setlistGroups={[{ title: "1st Set", songIds: ["song1"] }]}
+        scores={scores}
+        sections={sections}
+        availableParts={["Ts1", "Tp2", "Pf"]}
+        instruments={instruments}
+        soloSections={[]}
+        features={[]}
+        onSave={onSave}
+      />
+    );
+
+    const soloSelect = screen.getByLabelText("A Trainのソロパートを追加");
+    // プルダウンから2回選ぶと count が 2 になる
+    fireEvent.change(soloSelect, { target: { value: "4" } });
+    fireEvent.change(soloSelect, { target: { value: "4" } });
+    expect(screen.getByText("×2")).toBeInTheDocument();
+
+    // ＋ボタンで3に増やし、−ボタンで2に戻す
+    fireEvent.click(screen.getByLabelText("A Trainのソロ🎹リズムを1枠増やす"));
+    expect(screen.getByText("×3")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("A Trainのソロ🎹リズムを1枠減らす"));
+    expect(screen.getByText("×2")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "設定を反映する" }));
+
+    expect(onSave).toHaveBeenCalledWith(
+      [{ songId: "song1", sectionId: "4", count: 2 }],
+      []
+    );
   });
 
   it("「譜面マスタからソロ・Featを読み込む」で譜面ソロがセクション単位へ変換される", () => {
@@ -100,7 +140,7 @@ describe("SoloFeatureModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "設定を反映する" }));
 
     expect(onSave).toHaveBeenCalledWith(
-      [{ songId: "song1", sectionId: "1" }],
+      [{ songId: "song1", sectionId: "1", count: 1 }],
       [{ songId: "song1", partName: "Tp2" }]
     );
   });

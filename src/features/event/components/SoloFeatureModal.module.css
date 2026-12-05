@@ -214,6 +214,47 @@
   border: 1px solid #fde047;
 }
 
+.soloCountChip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  border-radius: 9999px;
+  background-color: #eab308;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.soloStepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.stepperBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid rgba(113, 63, 18, 0.25);
+  background-color: rgba(255, 255, 255, 0.75);
+  color: #713f12;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.stepperBtn:hover {
+  background-color: #ffffff;
+}
+
 .featureBadgeItem {
   background-color: #fce7f3;
   color: #831843;

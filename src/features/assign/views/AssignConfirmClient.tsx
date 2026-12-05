@@ -7,6 +7,7 @@ import {
   buildSoloAssignmentsMap,
   buildSoloPartsSet,
   getEffectiveSoloSections,
+  normalizeSoloCount,
 } from "@/src/features/assign/lib/solo-utils";
 import { BaseLayout } from "@/src/components/Layout/BaseLayout";
 import { useBreadcrumb } from "@/src/contexts/BreadcrumbContext";
@@ -206,10 +207,14 @@ export function AssignConfirmClient({ event, assigns, eventSolos = [], masterDat
     [event, masterData.instruments]
   );
 
-  const soloSectionsSet = useMemo(
-    () => new Set(effectiveSoloSections.map(s => `${s.songId}__${s.sectionId}`)),
-    [effectiveSoloSections]
-  );
+  const soloRequiredCountMap = useMemo(() => {
+    const map = new Map<string, number>();
+    effectiveSoloSections.forEach(s => {
+      const key = `${s.songId}__${s.sectionId}`;
+      map.set(key, (map.get(key) || 0) + normalizeSoloCount(s.count));
+    });
+    return map;
+  }, [effectiveSoloSections]);
 
   const soloAssignmentsMap = useMemo(
     () => buildSoloAssignmentsMap(eventSolos, event, masterData.instruments),
@@ -575,8 +580,9 @@ export function AssignConfirmClient({ event, assigns, eventSolos = [], masterDat
                         .sort()
                         .join("、");
 
-                      const hasSectionSolo = soloSectionsSet.has(`${songId}__${activeTab}`);
-                      const hasAssignedSoloInTab = (soloAssignmentsMap[`${songId}__${activeTab}`] || []).length > 0;
+                      const requiredSoloCount = soloRequiredCountMap.get(`${songId}__${activeTab}`) || 0;
+                      const assignedSoloCount = (soloAssignmentsMap[`${songId}__${activeTab}`] || []).length;
+                      const isSoloPending = requiredSoloCount > 0 && assignedSoloCount < requiredSoloCount;
 
                       return (
                         <tr key={songId}>
@@ -590,8 +596,12 @@ export function AssignConfirmClient({ event, assigns, eventSolos = [], masterDat
                               >
                                 <span>{score.abbreviation || score.title}</span>
                               </button>
-                              {hasSectionSolo && !hasAssignedSoloInTab && (
-                                <span className={styles.soloUnassignedTag}>Solo未定</span>
+                              {isSoloPending && (
+                                <span className={styles.soloUnassignedTag}>
+                                  {requiredSoloCount > 1 && assignedSoloCount > 0
+                                    ? `Solo未定(${assignedSoloCount}/${requiredSoloCount})`
+                                    : "Solo未定"}
+                                </span>
                               )}
                             </div>
                           </td>
