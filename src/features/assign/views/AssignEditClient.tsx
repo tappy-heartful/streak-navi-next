@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useEffect } from "react";
-import { Event, Assign, Score, User, Section, Instrument } from "@/src/lib/firestore/types";
+import { Event, Assign, Score, User, Section, Instrument, SoloAssignment } from "@/src/lib/firestore/types";
 import { BaseLayout } from "@/src/components/Layout/BaseLayout";
 import { useBreadcrumb } from "@/src/contexts/BreadcrumbContext";
 import { useAuth } from "@/src/contexts/AuthContext";
@@ -11,13 +11,21 @@ import { useRouter } from "next/navigation";
 import { FormFooter } from "@/src/components/Form/FormFooter";
 import * as utils from "@/src/lib/functions";
 import { showSpinner, hideSpinner, showDialog, writeLog } from "@/src/lib/functions";
-import { saveAssign, releaseAssign } from "@/src/features/assign/api/assign-client-service";
+import { saveAssign, releaseAssign, saveEventSolo, deleteEventSolo } from "@/src/features/assign/api/assign-client-service";
 import { AssignMemberDetailModal, MemberSongAssign } from "@/src/features/assign/components/AssignMemberDetailModal";
 import { getPastAssignHistory } from "@/src/features/assign/api/assign-server-actions";
+import {
+  buildSoloAssignmentsMap,
+  buildSoloPartsSet,
+  buildUnassignedSoloConfirmMessage,
+  findUnassignedSoloSongs,
+  getEffectiveSoloSections,
+} from "@/src/features/assign/lib/solo-utils";
 
 type Props = {
   event: Event;
   initialAssigns: Assign[];
+  initialEventSolos?: SoloAssignment[];
   masterData: {
     scores: Record<string, Score>;
     users: Record<string, User>;
@@ -26,13 +34,17 @@ type Props = {
   };
 };
 
-export function AssignEditClient({ event, initialAssigns, masterData }: Props) {
+export function AssignEditClient({ event, initialAssigns, initialEventSolos = [], masterData }: Props) {
   const { setBreadcrumbs } = useBreadcrumb();
   const { user, userData } = useAuth();
   const router = useRouter();
 
   // 現在の割り当て状態を管理 { songId: { partName: userId } }
   const [currentMap, setCurrentMap] = useState<Record<string, Record<string, string>>>({});
+  // 現在のソロ詳細割り当てを管理 { `${songId}__${sectionId}`: partNames[] }
+  const [soloMap, setSoloMap] = useState<Record<string, string[]>>(() =>
+    buildSoloAssignmentsMap(initialEventSolos, event, masterData.instruments)
+  );
 
   useEffect(() => {
     setBreadcrumbs([
@@ -42,7 +54,7 @@ export function AssignEditClient({ event, initialAssigns, masterData }: Props) {
     ]);
   }, [setBreadcrumbs, event.id]);
 
-  // 初期化: 既存のアサインをmapに展開
+  // 初期化: 既存のアサインとソロ詳細をmapに展開
   useEffect(() => {
     const map: Record<string, Record<string, string>> = {};
     initialAssigns.forEach(a => {
@@ -52,23 +64,36 @@ export function AssignEditClient({ event, initialAssigns, masterData }: Props) {
     setCurrentMap(map);
   }, [initialAssigns]);
 
+  useEffect(() => {
+    setSoloMap(buildSoloAssignmentsMap(initialEventSolos, event, masterData.instruments));
+  }, [initialEventSolos, event, masterData.instruments]);
+
   // ユーザーが編集可能なパート構成 (自分の担当楽器にマッチするもの)
   const myInstrumentIds = masterData.users[user?.uid || ""]?.instrumentIds || [];
 
-  const editGroups = useMemo(() => {
-    const groups: Record<string, { partName: string; instrumentId?: string }[]> = {};
-    if (!event.instrumentConfig) return groups;
+  const editGroupEntries = useMemo(() => {
+    const entries: { sectionId: string; sectionName: string; parts: { partName: string; instrumentId?: string }[] }[] = [];
+    if (!event.instrumentConfig) return entries;
 
     Object.keys(event.instrumentConfig).forEach(sectionId => {
       const parts = event.instrumentConfig![sectionId].filter(p =>
         p.instrumentId && myInstrumentIds.includes(p.instrumentId)
       );
       if (parts.length > 0) {
-        groups[masterData.sections[sectionId]?.name || sectionId] = parts;
+        entries.push({
+          sectionId,
+          sectionName: masterData.sections[sectionId]?.name || sectionId,
+          parts,
+        });
       }
     });
-    return groups;
+    return entries;
   }, [event.instrumentConfig, myInstrumentIds, masterData.sections]);
+
+  const editableSectionIds = useMemo(
+    () => editGroupEntries.map(g => g.sectionId),
+    [editGroupEntries]
+  );
 
   // 楽器ごとの選択可能なユーザーリスト
   const usersByInstrument = useMemo(() => {
@@ -102,10 +127,41 @@ export function AssignEditClient({ event, initialAssigns, masterData }: Props) {
     return `https://www.youtube.com/watch_videos?video_ids=${Array.from(videoIds).join(",")}`;
   }, [event.setlist, masterData.scores]);
 
-  // ソロ判定用のSet (songId__partName)
-  const solosSet = useMemo(() => {
-    return new Set((event.solos || []).map(s => `${s.songId}__${s.partName}`));
-  }, [event.solos]);
+  // イベント設定のソロ対象セクション (songId__sectionId)
+  const effectiveSoloSections = useMemo(
+    () => getEffectiveSoloSections(event, masterData.instruments),
+    [event, masterData.instruments]
+  );
+
+  const soloSectionsSet = useMemo(
+    () => new Set(effectiveSoloSections.map(s => `${s.songId}__${s.sectionId}`)),
+    [effectiveSoloSections]
+  );
+
+  // ソロ判定用のSet (songId__partName) - soloMap の編集にリアルタイム連動
+  const solosSet = useMemo(
+    () => buildSoloPartsSet(event, soloMap, masterData.instruments),
+    [event, soloMap, masterData.instruments]
+  );
+
+  // ソロ未設定の曲リスト（編集対象セクションに限定）
+  const unassignedSoloSongs = useMemo(
+    () =>
+      findUnassignedSoloSongs({
+        event,
+        soloAssignmentsMap: soloMap,
+        editableSectionIds,
+        scoresMap: masterData.scores,
+        sectionsMap: masterData.sections,
+        instrumentsMap: masterData.instruments,
+      }),
+    [event, soloMap, editableSectionIds, masterData.scores, masterData.sections, masterData.instruments]
+  );
+
+  const unassignedSongIdSet = useMemo(
+    () => new Set(unassignedSoloSongs.map(item => item.songId)),
+    [unassignedSoloSongs]
+  );
 
   // フィーチャー判定用のSet (songId__partName)
   const featuresSet = useMemo(() => {
@@ -393,6 +449,22 @@ export function AssignEditClient({ event, initialAssigns, masterData }: Props) {
     }));
   };
 
+  // ソロ担当番手（partName）のON/OFF切り替え
+  const handleToggleSolo = (songId: string, sectionId: string, partName: string) => {
+    const key = `${songId}__${sectionId}`;
+    setSoloMap(prev => {
+      const current = prev[key] || [];
+      const exists = current.includes(partName);
+      const nextParts = exists
+        ? current.filter(p => p !== partName)
+        : [...current, partName];
+      return {
+        ...prev,
+        [key]: nextParts,
+      };
+    });
+  };
+
   // 過去の譜割りから自動入力
   const handleAutoAssignFromHistory = async () => {
     const confirmed = await showDialog(
@@ -411,8 +483,8 @@ export function AssignEditClient({ event, initialAssigns, masterData }: Props) {
 
       // 自分が編集可能なパート一覧
       const editablePartsList: { partName: string; instrumentId?: string }[] = [];
-      Object.values(editGroups).forEach(parts => {
-        parts.forEach(p => editablePartsList.push(p));
+      editGroupEntries.forEach(entry => {
+        entry.parts.forEach(p => editablePartsList.push(p));
       });
 
       if (editablePartsList.length === 0) {
@@ -502,17 +574,33 @@ export function AssignEditClient({ event, initialAssigns, masterData }: Props) {
         map[a.songId][a.partName] = a.userId || "";
       });
       setCurrentMap(map);
+      setSoloMap(buildSoloAssignmentsMap(initialEventSolos, event, masterData.instruments));
     }
   };
 
   // 保存
   const handleSave = async () => {
-    if (!(await showDialog("譜割りを更新しますか？"))) return;
+    // ソロ未設定の曲がある場合はその旨をダイアログで確認
+    const missingSolos = findUnassignedSoloSongs({
+      event,
+      soloAssignmentsMap: soloMap,
+      editableSectionIds,
+      scoresMap: masterData.scores,
+      sectionsMap: masterData.sections,
+      instrumentsMap: masterData.instruments,
+    });
+
+    if (missingSolos.length > 0) {
+      const confirmed = await showDialog(buildUnassignedSoloConfirmMessage(missingSolos));
+      if (!confirmed) return;
+    } else {
+      if (!(await showDialog("譜割りを更新しますか？"))) return;
+    }
 
     showSpinner();
     try {
       // 変更があったものを特定
-      const promises: Promise<any>[] = [];
+      const promises: Promise<unknown>[] = [];
       const initialMap: Record<string, Record<string, string>> = {};
       initialAssigns.forEach(a => {
         if (!initialMap[a.songId]) initialMap[a.songId] = {};
@@ -540,6 +628,30 @@ export function AssignEditClient({ event, initialAssigns, masterData }: Props) {
         }
       }
 
+      // ソロ詳細（eventSolos）の変更を検出して保存/削除
+      const initialSoloMap = buildSoloAssignmentsMap(initialEventSolos, event, masterData.instruments);
+      const allSoloKeys = new Set([
+        ...Object.keys(initialSoloMap),
+        ...Object.keys(soloMap),
+      ]);
+      allSoloKeys.forEach(key => {
+        const [songId, sectionId] = key.split("__");
+        if (!songId || !sectionId) return;
+        const oldParts = [...(initialSoloMap[key] || [])].sort();
+        const newParts = [...(soloMap[key] || [])].filter(Boolean).sort();
+        const isChanged =
+          oldParts.length !== newParts.length ||
+          oldParts.some((p, i) => p !== newParts[i]);
+
+        if (isChanged) {
+          if (newParts.length === 0) {
+            promises.push(deleteEventSolo(event.id, songId, sectionId));
+          } else {
+            promises.push(saveEventSolo(event.id, songId, sectionId, newParts));
+          }
+        }
+      });
+
       await Promise.all(promises);
       await writeLog({ dataId: event.id, action: "譜割り更新" });
       await showDialog("更新しました", true);
@@ -554,7 +666,7 @@ export function AssignEditClient({ event, initialAssigns, masterData }: Props) {
     }
   };
 
-  if (Object.keys(editGroups).length === 0) {
+  if (editGroupEntries.length === 0) {
     return (
       <BaseLayout>
         <div className="container">
@@ -613,15 +725,15 @@ export function AssignEditClient({ event, initialAssigns, masterData }: Props) {
               <thead>
                 <tr>
                   <th rowSpan={2} className={styles.songHeader}>曲名</th>
-                  {Object.entries(editGroups).map(([sectionName, parts]) => (
-                    <th key={sectionName} colSpan={parts.length} className={styles.sectionNameHeader}>
-                      {sectionName}
+                  {editGroupEntries.map(entry => (
+                    <th key={entry.sectionId} colSpan={entry.parts.length} className={styles.sectionNameHeader}>
+                      {entry.sectionName}
                     </th>
                   ))}
                 </tr>
                 <tr>
-                  {Object.values(editGroups).flatMap(parts =>
-                    parts.map(p => <th key={p.partName} className={styles.partHeaderCell}>{p.partName}</th>)
+                  {editGroupEntries.flatMap(entry =>
+                    entry.parts.map(p => <th key={`${entry.sectionId}_${p.partName}`} className={styles.partHeaderCell}>{p.partName}</th>)
                   )}
                 </tr>
               </thead>
@@ -629,31 +741,50 @@ export function AssignEditClient({ event, initialAssigns, masterData }: Props) {
                 {event.setlist?.map((group, gIdx) => (
                   <React.Fragment key={gIdx}>
                     <tr className={styles.groupTitleRow}>
-                      <td colSpan={Object.values(editGroups).reduce((acc, p) => acc + p.length, 0) + 1}>
+                      <td colSpan={editGroupEntries.reduce((acc, g) => acc + g.parts.length, 0) + 1}>
                         {group.title}
                       </td>
                     </tr>
                     {group.songIds.map(songId => {
                       const score = masterData.scores[songId];
                       if (!score) return null;
+                      const isSoloUnassigned = unassignedSongIdSet.has(songId);
+                      const songLabel = score.abbreviation || score.title;
                       return (
                         <tr key={songId}>
                           <td className={styles.songHeader}>
-                            {score.abbreviation || score.title}
+                            <div className={styles.songHeaderContent}>
+                              <span>{songLabel}</span>
+                              {isSoloUnassigned && (
+                                <span className={styles.soloUnassignedTag}>Solo未設定</span>
+                              )}
+                            </div>
                           </td>
-                          {Object.values(editGroups).flatMap(parts =>
-                            parts.map(p => {
+                          {editGroupEntries.flatMap(entry =>
+                            entry.parts.map(p => {
                               const val = currentMap[songId]?.[p.partName] || "";
                               const candidates = p.instrumentId ? (usersByInstrument[p.instrumentId] || []) : [];
+                              const isSectionSoloTarget = soloSectionsSet.has(`${songId}__${entry.sectionId}`);
                               const isSolo = solosSet.has(`${songId}__${p.partName}`);
                               const isFeature = featuresSet.has(`${songId}__${p.partName}`);
                               const cellClass = isFeature ? styles.featureCell : isSolo ? styles.soloCell : "";
                               const selectClass = isFeature ? styles.featureSelect : isSolo ? styles.soloSelect : "";
                               return (
-                                <td key={p.partName} className={`${styles.assignCell} ${cellClass}`}>
+                                <td key={`${entry.sectionId}_${p.partName}`} className={`${styles.assignCell} ${cellClass}`}>
                                   <div className={styles.cellContent}>
                                     {isFeature && <span className={styles.featureBadge}>Feat</span>}
-                                    {isSolo && <span className={styles.soloBadge}>Solo</span>}
+                                    {isSectionSoloTarget && (
+                                      <button
+                                        type="button"
+                                        className={`${styles.soloToggleBtn} ${isSolo ? styles.soloToggleActive : ""}`}
+                                        onClick={() => handleToggleSolo(songId, entry.sectionId, p.partName)}
+                                        aria-pressed={isSolo}
+                                        aria-label={`${songLabel} ${p.partName} のソロ設定`}
+                                        title={isSolo ? "タップしてソロを解除" : "タップしてこの番手をソロに設定"}
+                                      >
+                                        {isSolo ? "★ Solo" : "☆ Solo"}
+                                      </button>
+                                    )}
                                     <select
                                       className={`${styles.assignSelect} ${selectClass}`}
                                       value={val}
@@ -733,6 +864,13 @@ export function AssignEditClient({ event, initialAssigns, masterData }: Props) {
 
         </div>
         <FormFooter backHref={`/assign/confirm?eventId=${event.id}`} backText="譜割り確認" />
+
+        <AssignMemberDetailModal
+          isOpen={Boolean(selectedMemberModal)}
+          onClose={() => setSelectedMemberModal(null)}
+          memberName={selectedMemberModal?.name || ""}
+          assignedSongs={memberAssignedSongs}
+        />
       </BaseLayout>
   );
 }

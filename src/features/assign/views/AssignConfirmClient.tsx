@@ -1,8 +1,13 @@
 "use client";
 
 import React, { useState, useMemo, useEffect } from "react";
-import { Event, Assign, Score, User, Section, Instrument, AssignComment } from "@/src/lib/firestore/types";
+import { Event, Assign, Score, User, Section, Instrument, AssignComment, SoloAssignment } from "@/src/lib/firestore/types";
 import { saveAssignComment, deleteAssignComment } from "@/src/features/assign/api/assign-client-service";
+import {
+  buildSoloAssignmentsMap,
+  buildSoloPartsSet,
+  getEffectiveSoloSections,
+} from "@/src/features/assign/lib/solo-utils";
 import { BaseLayout } from "@/src/components/Layout/BaseLayout";
 import { useBreadcrumb } from "@/src/contexts/BreadcrumbContext";
 import { useAuth } from "@/src/contexts/AuthContext";
@@ -15,6 +20,7 @@ import { AssignMemberDetailModal, MemberSongAssign } from "@/src/features/assign
 type Props = {
   event: Event;
   assigns: Assign[];
+  eventSolos?: SoloAssignment[];
   masterData: {
     scores: Record<string, Score>;
     users: Record<string, User>;
@@ -24,7 +30,7 @@ type Props = {
   initialComments?: AssignComment[];
 };
 
-export function AssignConfirmClient({ event, assigns, masterData, initialComments }: Props) {
+export function AssignConfirmClient({ event, assigns, eventSolos = [], masterData, initialComments }: Props) {
   const { setBreadcrumbs } = useBreadcrumb();
   const { user, userData } = useAuth();
   const [activeTab, setActiveTab] = useState<string>("");
@@ -194,10 +200,27 @@ export function AssignConfirmClient({ event, assigns, masterData, initialComment
     return map;
   }, [masterData.users]);
 
+  // ソロ対象セクションとソロ詳細マップ
+  const effectiveSoloSections = useMemo(
+    () => getEffectiveSoloSections(event, masterData.instruments),
+    [event, masterData.instruments]
+  );
+
+  const soloSectionsSet = useMemo(
+    () => new Set(effectiveSoloSections.map(s => `${s.songId}__${s.sectionId}`)),
+    [effectiveSoloSections]
+  );
+
+  const soloAssignmentsMap = useMemo(
+    () => buildSoloAssignmentsMap(eventSolos, event, masterData.instruments),
+    [eventSolos, event, masterData.instruments]
+  );
+
   // ソロ判定用のSet (songId__partName)
-  const solosSet = useMemo(() => {
-    return new Set((event.solos || []).map(s => `${s.songId}__${s.partName}`));
-  }, [event.solos]);
+  const solosSet = useMemo(
+    () => buildSoloPartsSet(event, soloAssignmentsMap, masterData.instruments),
+    [event, soloAssignmentsMap, masterData.instruments]
+  );
 
   // フィーチャー判定用のSet (songId__partName)
   const featuresSet = useMemo(() => {
@@ -552,17 +575,25 @@ export function AssignConfirmClient({ event, assigns, masterData, initialComment
                         .sort()
                         .join("、");
 
+                      const hasSectionSolo = soloSectionsSet.has(`${songId}__${activeTab}`);
+                      const hasAssignedSoloInTab = (soloAssignmentsMap[`${songId}__${activeTab}`] || []).length > 0;
+
                       return (
                         <tr key={songId}>
                           <td className={styles.songHeader}>
-                            <button
-                              type="button"
-                              className={styles.songLinkButton}
-                              onClick={() => setSelectedScoreForModal(score)}
-                              title={`${score.title}の譜面一覧を表示`}
-                            >
-                              <span>{score.abbreviation || score.title}</span>
-                            </button>
+                            <div className={styles.songHeaderContent}>
+                              <button
+                                type="button"
+                                className={styles.songLinkButton}
+                                onClick={() => setSelectedScoreForModal(score)}
+                                title={`${score.title}の譜面一覧を表示`}
+                              >
+                                <span>{score.abbreviation || score.title}</span>
+                              </button>
+                              {hasSectionSolo && !hasAssignedSoloInTab && (
+                                <span className={styles.soloUnassignedTag}>Solo未定</span>
+                              )}
+                            </div>
                           </td>
                           {event.instrumentConfig![activeTab]?.map(p => {
                             const a = assigns.find(a => a.songId === songId && a.partName === p.partName);

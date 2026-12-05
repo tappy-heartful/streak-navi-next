@@ -39,6 +39,7 @@ import {
   unlinkRecordingFromEvent,
 } from "@/src/features/recording/api/recording-client-service";
 import { getRecordingCategoryLabel } from "@/src/features/recording/lib/recording-search-engine";
+import { getEffectiveSoloSections, buildSoloAssignmentsMap } from "@/src/features/assign/lib/solo-utils";
 import { SetlistConfirm } from "@/src/components/Setlist/SetlistConfirm";
 import styles from "./EventConfirm.module.css";
 
@@ -58,7 +59,7 @@ export function EventConfirmClient({ eventId, data }: Props) {
   const { userData, isAdmin } = useAuth();
   const uid = userData?.id;
 
-  const { event, answers, attendanceAnswers: attendanceAnswersProp, adjustAnswers: adjustAnswersProp, usersMap, sectionsMap, scoresMap, attendanceStatuses, adjustStatuses, recordings: initialRecordings, allRecordings: initialAllRecordings, allUserUids, prefectureName, municipalityName } = data;
+  const { event, answers, attendanceAnswers: attendanceAnswersProp, adjustAnswers: adjustAnswersProp, usersMap, sectionsMap, scoresMap, attendanceStatuses, adjustStatuses, recordings: initialRecordings, allRecordings: initialAllRecordings, eventSolos, allUserUids, prefectureName, municipalityName } = data;
 
   const [recordings, setRecordings] = useState<Recording[]>(initialRecordings);
   const [allRecordings, setAllRecordings] = useState<Recording[]>(initialAllRecordings);
@@ -704,12 +705,14 @@ export function EventConfirmClient({ eventId, data }: Props) {
 
         {/* ソロ・フィーチャー */}
         {(() => {
-          const hasSolos = Boolean(event.solos && event.solos.length > 0);
+          const effectiveSoloSections = getEffectiveSoloSections(event);
+          const soloAssignmentsMap = buildSoloAssignmentsMap(eventSolos || [], event);
+          const hasSolos = effectiveSoloSections.length > 0;
           const hasFeatures = Boolean(event.features && event.features.length > 0);
           if (!hasSolos && !hasFeatures) return null;
 
           const allSoloFeatureSongIds = new Set([
-            ...(event.solos || []).filter(s => s.songId && s.partName).map(s => s.songId),
+            ...effectiveSoloSections.map(s => s.songId),
             ...(event.features || []).filter(f => f.songId && f.partName).map(f => f.songId),
           ]);
 
@@ -761,10 +764,17 @@ export function EventConfirmClient({ eventId, data }: Props) {
                         {section.songIds.map(songId => {
                           const score = scoresMap[songId];
                           const songName = score?.abbreviation || score?.title || "曲名不明";
-                          const songSolos = (event.solos || []).filter(s => s.songId === songId && s.partName);
+                          const songSoloSections = effectiveSoloSections.filter(s => s.songId === songId);
                           const songFeatures = (event.features || []).filter(f => f.songId === songId && f.partName);
 
-                          const soloParts = Array.from(new Set(songSolos.map(s => s.partName.trim()))).join(", ");
+                          const soloLabels = songSoloSections.map(s => {
+                            const secName = sectionsMap[s.sectionId] || s.sectionId;
+                            const assignedParts = soloAssignmentsMap[`${songId}__${s.sectionId}`] || [];
+                            return assignedParts.length > 0
+                              ? `${secName} (${assignedParts.join(", ")})`
+                              : secName;
+                          });
+                          const soloParts = soloLabels.join(", ");
                           const featParts = Array.from(new Set(songFeatures.map(f => f.partName.trim()))).join(", ");
 
                           return (

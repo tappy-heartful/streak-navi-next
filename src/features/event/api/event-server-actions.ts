@@ -20,8 +20,10 @@ import {
   Instrument,
   User,
   Prefecture,
+  SoloAssignment,
 } from "@/src/lib/firestore/types";
 import { getRecordingsServer } from "@/src/features/recording/api/recording-server-actions";
+import { getEventSolos } from "@/src/features/assign/api/assign-server-actions";
 
 function toEventDoc(doc: FirebaseFirestore.DocumentSnapshot): Event {
   const d = doc.data()!;
@@ -56,6 +58,14 @@ function toEventDoc(doc: FirebaseFirestore.DocumentSnapshot): Event {
     allowAssign: d.allowAssign ?? false,
     setlist: d.setlist || [],
     instrumentConfig: d.instrumentConfig || {},
+    ...(Array.isArray(d.soloSections)
+      ? {
+          soloSections: d.soloSections.map((s: Record<string, unknown>) => ({
+            songId: String(s.songId || ""),
+            sectionId: String(s.sectionId || ""),
+          })),
+        }
+      : {}),
     solos: (d.solos || []).map((s: any) => ({
       songId: s.songId || "",
       partName: s.partName || "",
@@ -94,6 +104,7 @@ export type EventConfirmData = {
   adjustStatuses: EventAdjustStatus[];
   recordings: Recording[];
   allRecordings: Recording[];
+  eventSolos: SoloAssignment[];
   allUserUids: string[];
   prefectureName?: string;
   municipalityName?: string;
@@ -110,6 +121,7 @@ export async function fetchEventConfirmData(eventId: string): Promise<EventConfi
   const targetScoreIds = Array.from(
     new Set([
       ...(event.setlist || []).flatMap((item: { songIds?: string[] }) => item.songIds || []),
+      ...(event.soloSections || []).map(s => s.songId),
       ...(event.solos || []).map(s => s.songId),
       ...(event.features || []).map(f => f.songId),
     ])
@@ -145,6 +157,7 @@ export async function fetchEventConfirmData(eventId: string): Promise<EventConfi
     attendanceStatuses,
     adjustStatuses,
     allRecordings,
+    eventSolos,
   ] = await Promise.all([
     adminDb.collection("eventAttendanceAnswers").where("eventId", "==", eventId).get(),
     adminDb.collection("eventAdjustAnswers").where("eventId", "==", eventId).get(),
@@ -154,6 +167,7 @@ export async function fetchEventConfirmData(eventId: string): Promise<EventConfi
     getAttendanceStatusesServer(),
     getEventAdjustStatusesServer(),
     getRecordingsServer(),
+    getEventSolos(eventId),
   ]);
 
   const attendanceAnswers = attendanceAnswersSnap.docs
@@ -252,6 +266,7 @@ export async function fetchEventConfirmData(eventId: string): Promise<EventConfi
     adjustStatuses,
     recordings,
     allRecordings,
+    eventSolos,
     allUserUids,
     prefectureName,
     municipalityName,

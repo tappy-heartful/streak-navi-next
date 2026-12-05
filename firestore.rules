@@ -132,8 +132,9 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // 譜割り：現在は全メンバーが読み書き可能
+    // 譜割り・ソロ詳細：現在は全メンバーが読み書き可能
     match /assigns/{id}                  { allow read, write: if isSignedIn(); }
+    match /eventSolos/{id}               { allow read, write: if isSignedIn(); }
     match /assignComments/{id} {
       allow read: if isSignedIn();
       allow create, update: if isSignedIn() && (request.resource.data.uid == request.auth.uid || isAdmin("Assign"));

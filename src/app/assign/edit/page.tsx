@@ -1,7 +1,8 @@
 import { 
   getEventById, 
   getAssignsByEvent, 
-  getAssignMasterData 
+  getAssignMasterData,
+  getEventSolos
 } from "@/src/features/assign/api/assign-server-actions";
 import { AssignEditClient } from "@/src/features/assign/views/AssignEditClient";
 import { notFound } from "next/navigation";
@@ -31,10 +32,11 @@ export default async function AssignEditPage({
   const { eventId } = await searchParams;
   if (!eventId) notFound();
 
-  const [event, assigns, masterData] = await Promise.all([
+  const [event, assigns, masterData, eventSolos] = await Promise.all([
     getEventById(eventId),
     getAssignsByEvent(eventId),
     getAssignMasterData(),
+    getEventSolos(eventId),
   ]);
 
   if (!event) notFound();
@@ -42,6 +44,7 @@ export default async function AssignEditPage({
   return <AssignEditClient 
     event={event} 
     initialAssigns={assigns} 
+    initialEventSolos={eventSolos}
     masterData={masterData} 
   />;
 }

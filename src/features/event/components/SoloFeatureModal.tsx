@@ -1,7 +1,15 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { EventSolo, Score } from "@/src/lib/firestore/types";
+import React, { useState, useEffect, useMemo } from "react";
+import {
+  EventFeature,
+  EventSoloSection,
+  Instrument,
+  InstrumentPart,
+  Score,
+  Section,
+} from "@/src/lib/firestore/types";
+import { extractSoloSectionsFromScores } from "@/src/features/assign/lib/solo-utils";
 import styles from "./SoloFeatureModal.module.css";
 
 interface SetlistGroupItem {
@@ -9,15 +17,18 @@ interface SetlistGroupItem {
   songIds: string[];
 }
 
-interface SoloFeatureModalProps {
+export interface SoloFeatureModalProps {
   isOpen: boolean;
   onClose: () => void;
   setlistGroups: SetlistGroupItem[];
   scores: Score[];
+  sections: Section[];
   availableParts: string[];
-  solos: EventSolo[];
-  features: EventSolo[];
-  onSave: (newSolos: EventSolo[], newFeatures: EventSolo[]) => void;
+  instrumentConfig?: Record<string, InstrumentPart[]>;
+  instruments?: Instrument[];
+  soloSections: EventSoloSection[];
+  features: EventFeature[];
+  onSave: (newSoloSections: EventSoloSection[], newFeatures: EventFeature[]) => void;
 }
 
 export function SoloFeatureModal({
@@ -25,21 +36,38 @@ export function SoloFeatureModal({
   onClose,
   setlistGroups,
   scores,
+  sections,
   availableParts,
-  solos,
+  instrumentConfig,
+  instruments = [],
+  soloSections,
   features,
   onSave,
 }: SoloFeatureModalProps) {
-  const [localSolos, setLocalSolos] = useState<EventSolo[]>(solos);
-  const [localFeatures, setLocalFeatures] = useState<EventSolo[]>(features);
+  const [localSoloSections, setLocalSoloSections] = useState<EventSoloSection[]>(soloSections);
+  const [localFeatures, setLocalFeatures] = useState<EventFeature[]>(features);
+
+  const instrumentsMap = useMemo(() => {
+    const map: Record<string, Instrument> = {};
+    instruments.forEach((inst) => {
+      map[inst.id] = inst;
+    });
+    return map;
+  }, [instruments]);
+
+  const sectionMap = useMemo(() => {
+    const map = new Map<string, Section>();
+    sections.forEach((sec) => map.set(sec.id, sec));
+    return map;
+  }, [sections]);
 
   // モーダルを開くたびにPropsの値を同期
   useEffect(() => {
     if (isOpen) {
-      setLocalSolos(solos);
+      setLocalSoloSections(soloSections);
       setLocalFeatures(features);
     }
-  }, [isOpen, solos, features]);
+  }, [isOpen, soloSections, features]);
 
   // Escキーで閉じる
   useEffect(() => {
@@ -53,70 +81,74 @@ export function SoloFeatureModal({
 
   if (!isOpen) return null;
 
-  // ソロ追加
-  const handleAddSolo = (songId: string, partName: string) => {
-    if (!songId || !partName) return;
-    setLocalSolos(prev => {
-      if (prev.some(s => s.songId === songId && s.partName === partName)) return prev;
-      return [...prev, { songId, partName }];
+  // スコアのマップ
+  const scoreMap = new Map<string, Score>();
+  scores.forEach((s) => scoreMap.set(s.id, s));
+
+  // ソロ（セクション単位）追加
+  const handleAddSoloSection = (songId: string, sectionId: string) => {
+    if (!songId || !sectionId) return;
+    setLocalSoloSections((prev) => {
+      if (prev.some((s) => s.songId === songId && s.sectionId === sectionId)) return prev;
+      return [...prev, { songId, sectionId }];
     });
   };
 
-  // ソロ削除
-  const handleRemoveSolo = (songId: string, partName: string) => {
-    setLocalSolos(prev => prev.filter(s => !(s.songId === songId && s.partName === partName)));
+  // ソロ（セクション単位）削除
+  const handleRemoveSoloSection = (songId: string, sectionId: string) => {
+    setLocalSoloSections((prev) =>
+      prev.filter((s) => !(s.songId === songId && s.sectionId === sectionId))
+    );
   };
 
   // フィーチャー追加
   const handleAddFeature = (songId: string, partName: string) => {
     if (!songId || !partName) return;
-    setLocalFeatures(prev => {
-      if (prev.some(f => f.songId === songId && f.partName === partName)) return prev;
+    setLocalFeatures((prev) => {
+      if (prev.some((f) => f.songId === songId && f.partName === partName)) return prev;
       return [...prev, { songId, partName }];
     });
   };
 
   // フィーチャー削除
   const handleRemoveFeature = (songId: string, partName: string) => {
-    setLocalFeatures(prev => prev.filter(f => !(f.songId === songId && f.partName === partName)));
+    setLocalFeatures((prev) =>
+      prev.filter((f) => !(f.songId === songId && f.partName === partName))
+    );
   };
 
-  // 譜面マスタからソロ・Featを読み込む
+  // 譜面マスタからソロ（セクション単位）・Featを読み込む
   const handleLoadFromScores = () => {
-    const allSongIds = Array.from(new Set(setlistGroups.flatMap(g => g.songIds).filter(Boolean)));
-    const targetScores = allSongIds.map(id => scoreMap.get(id)).filter((s): s is Score => !!s);
+    const allSongIds = Array.from(new Set(setlistGroups.flatMap((g) => g.songIds).filter(Boolean)));
+    const targetScores = allSongIds
+      .map((id) => scoreMap.get(id))
+      .filter((s): s is Score => !!s);
 
-    const newSolos: EventSolo[] = [];
-    const newFeatures: EventSolo[] = [];
+    const newSoloSections = extractSoloSectionsFromScores(
+      targetScores,
+      instrumentConfig,
+      instrumentsMap
+    );
 
-    targetScores.forEach(score => {
-      (score.solos || []).forEach(s => {
-        const pName = s.partName.trim();
-        if (pName && !newSolos.some(exist => exist.songId === score.id && exist.partName === pName)) {
-          newSolos.push({ songId: score.id, partName: pName });
-        }
-      });
-      (score.features || []).forEach(f => {
+    const newFeatures: EventFeature[] = [];
+    targetScores.forEach((score) => {
+      (score.features || []).forEach((f) => {
         const pName = f.partName.trim();
-        if (pName && !newFeatures.some(exist => exist.songId === score.id && exist.partName === pName)) {
+        if (pName && !newFeatures.some((exist) => exist.songId === score.id && exist.partName === pName)) {
           newFeatures.push({ songId: score.id, partName: pName });
         }
       });
     });
 
-    setLocalSolos(newSolos);
+    setLocalSoloSections(newSoloSections);
     setLocalFeatures(newFeatures);
   };
 
   // 保存処理
   const handleSave = () => {
-    onSave(localSolos, localFeatures);
+    onSave(localSoloSections, localFeatures);
     onClose();
   };
-
-  // スコアのマップ
-  const scoreMap = new Map<string, Score>();
-  scores.forEach(s => scoreMap.set(s.id, s));
 
   // セットリスト全体の有効な曲ID数
   const totalSongsCount = setlistGroups.reduce((acc, g) => acc + g.songIds.filter(Boolean).length, 0);
@@ -152,10 +184,10 @@ export function SoloFeatureModal({
         <div className={styles.modalSubHeader}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
             <span>
-              セットリストの各曲に対して、ソロパートやフィーチャー（Feat）パートを設定できます。<br />
-              プルダウンからパートを選択して追加してください（1曲に複数設定可能）。
+              ソロは<strong>パート（セクション）</strong>単位で設定します（具体的な番手は譜割り編集画面で設定）。<br />
+              プルダウンから選択して追加してください（1曲に複数設定可能）。
             </span>
-            {totalSongsCount > 0 && availableParts.length > 0 && (
+            {totalSongsCount > 0 && sections.length > 0 && (
               <button
                 type="button"
                 className="add-choice"
@@ -171,7 +203,7 @@ export function SoloFeatureModal({
                   color: "#0284c7",
                 }}
                 onClick={handleLoadFromScores}
-                title="セットリストの各譜面マスタに設定されているソロ・Featパートをこのモーダルに読み込みます"
+                title="セットリストの各譜面マスタに設定されているソロ（セクション変換）・Featパートを読み込みます"
               >
                 <i className="fa-solid fa-wand-magic-sparkles" /> 譜面マスタからソロ・Featを読み込む
               </button>
@@ -185,10 +217,10 @@ export function SoloFeatureModal({
               <i className="fa-solid fa-music" style={{ fontSize: "28px", color: "#cbd5e1", marginBottom: "8px", display: "block" }} />
               セットリストに曲が登録されていません。<br />先にセットリストに曲を追加してください。
             </div>
-          ) : availableParts.length === 0 ? (
+          ) : sections.length === 0 ? (
             <div className={styles.emptyState}>
               <i className="fa-solid fa-guitar" style={{ fontSize: "28px", color: "#cbd5e1", marginBottom: "8px", display: "block" }} />
-              楽器構成にパートが登録されていません。<br />先に楽器構成（パート名）を設定してください。
+              パート（セクション）マスタが登録されていません。
             </div>
           ) : (
             setlistGroups.map((group, gIdx) => {
@@ -202,13 +234,13 @@ export function SoloFeatureModal({
                     <span>{group.title || `第${gIdx + 1}ステージ`}</span>
                   </div>
 
-                  {validSongIds.map(songId => {
+                  {validSongIds.map((songId) => {
                     const score = scoreMap.get(songId);
                     const songName = score?.abbreviation || score?.title || "曲名不明";
                     const isAbbrDiff = score?.abbreviation && score.abbreviation !== score.title;
 
-                    const songSolos = localSolos.filter(s => s.songId === songId);
-                    const songFeatures = localFeatures.filter(f => f.songId === songId);
+                    const songSoloSections = localSoloSections.filter((s) => s.songId === songId);
+                    const songFeatures = localFeatures.filter((f) => f.songId === songId);
 
                     return (
                       <div key={songId} className={styles.songCard}>
@@ -221,41 +253,48 @@ export function SoloFeatureModal({
                           </div>
                         </div>
 
-                        {/* ソロ設定 */}
+                        {/* ソロ設定（パート/セクション単位） */}
                         <div className={styles.settingRow}>
                           <span className={`${styles.rowLabel} ${styles.soloLabel}`}>
                             <i className="fa-solid fa-music" /> ソロ (Solo)
                           </span>
                           <div className={styles.badgeList}>
-                            {songSolos.map(s => (
-                              <span key={s.partName} className={`${styles.badgeItem} ${styles.soloBadgeItem}`}>
-                                <span>{s.partName}</span>
-                                <button
-                                  type="button"
-                                  className={styles.removeBadgeBtn}
-                                  onClick={() => handleRemoveSolo(songId, s.partName)}
-                                  title="削除"
-                                >
-                                  ×
-                                </button>
-                              </span>
-                            ))}
+                            {songSoloSections.map((s) => {
+                              const secName = sectionMap.get(s.sectionId)?.name || s.sectionId;
+                              return (
+                                <span key={s.sectionId} className={`${styles.badgeItem} ${styles.soloBadgeItem}`}>
+                                  <span>{secName}</span>
+                                  <button
+                                    type="button"
+                                    className={styles.removeBadgeBtn}
+                                    onClick={() => handleRemoveSoloSection(songId, s.sectionId)}
+                                    title="削除"
+                                    aria-label={`${songName}のソロ${secName}を削除`}
+                                  >
+                                    ×
+                                  </button>
+                                </span>
+                              );
+                            })}
 
                             <div className={styles.selectWrapper}>
                               <select
                                 className={styles.partSelect}
+                                aria-label={`${songName}のソロパートを追加`}
                                 value=""
                                 onChange={(e) => {
                                   if (e.target.value) {
-                                    handleAddSolo(songId, e.target.value);
+                                    handleAddSoloSection(songId, e.target.value);
                                   }
                                 }}
                               >
                                 <option value="">＋ ソロパートを追加...</option>
-                                {availableParts
-                                  .filter(p => !songSolos.some(s => s.partName === p))
-                                  .map(p => (
-                                    <option key={p} value={p}>{p}</option>
+                                {sections
+                                  .filter((sec) => !songSoloSections.some((s) => s.sectionId === sec.id))
+                                  .map((sec) => (
+                                    <option key={sec.id} value={sec.id}>
+                                      {sec.name}
+                                    </option>
                                   ))}
                               </select>
                             </div>
@@ -268,7 +307,7 @@ export function SoloFeatureModal({
                             <i className="fa-solid fa-star" /> フィーチャー (Feat)
                           </span>
                           <div className={styles.badgeList}>
-                            {songFeatures.map(f => (
+                            {songFeatures.map((f) => (
                               <span key={f.partName} className={`${styles.badgeItem} ${styles.featureBadgeItem}`}>
                                 <span>{f.partName}</span>
                                 <button
@@ -276,6 +315,7 @@ export function SoloFeatureModal({
                                   className={styles.removeBadgeBtn}
                                   onClick={() => handleRemoveFeature(songId, f.partName)}
                                   title="削除"
+                                  aria-label={`${songName}のFeat${f.partName}を削除`}
                                 >
                                   ×
                                 </button>
@@ -285,18 +325,26 @@ export function SoloFeatureModal({
                             <div className={styles.selectWrapper}>
                               <select
                                 className={styles.partSelect}
+                                aria-label={`${songName}のFeatパートを追加`}
                                 value=""
+                                disabled={availableParts.length === 0}
                                 onChange={(e) => {
                                   if (e.target.value) {
                                     handleAddFeature(songId, e.target.value);
                                   }
                                 }}
                               >
-                                <option value="">＋ Featパートを追加...</option>
+                                <option value="">
+                                  {availableParts.length === 0
+                                    ? "先に楽器構成を登録してください"
+                                    : "＋ Featパートを追加..."}
+                                </option>
                                 {availableParts
-                                  .filter(p => !songFeatures.some(f => f.partName === p))
-                                  .map(p => (
-                                    <option key={p} value={p}>{p}</option>
+                                  .filter((p) => !songFeatures.some((f) => f.partName === p))
+                                  .map((p) => (
+                                    <option key={p} value={p}>
+                                      {p}
+                                    </option>
                                   ))}
                               </select>
                             </div>
@@ -323,4 +371,3 @@ export function SoloFeatureModal({
     </div>
   );
 }
-

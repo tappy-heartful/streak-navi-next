@@ -1,7 +1,7 @@
 "use server";
 
 import { adminDb as db } from "@/src/lib/firebase-admin";
-import { Assign, Event, Score, User, Section, Instrument, AssignComment } from "@/src/lib/firestore/types";
+import { Assign, Event, Score, User, Section, Instrument, AssignComment, SoloAssignment } from "@/src/lib/firestore/types";
 import { toPlainObject } from "@/src/lib/firestore/utils";
 
 /**
@@ -25,6 +25,29 @@ export async function getAssignsByEvent(eventId: string) {
     .get();
 
   return snap.docs.map(doc => toPlainObject(doc) as Assign);
+}
+
+/**
+ * 指定したイベントのソロ詳細割り当て（eventSolos）を取得
+ */
+export async function getEventSolos(eventId: string): Promise<SoloAssignment[]> {
+  const snap = await db.collection("eventSolos")
+    .where("eventId", "==", eventId)
+    .get();
+
+  return snap.docs.map(doc => {
+    const data = toPlainObject(doc) as Record<string, unknown>;
+    return {
+      id: doc.id,
+      eventId: String(data.eventId || eventId),
+      songId: String(data.songId || ""),
+      sectionId: String(data.sectionId || ""),
+      partNames: Array.isArray(data.partNames)
+        ? data.partNames.filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+        : [],
+      updatedAt: typeof data.updatedAt === "number" ? data.updatedAt : 0,
+    };
+  });
 }
 
 /**

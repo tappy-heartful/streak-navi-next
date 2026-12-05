@@ -2,7 +2,8 @@ import {
   getEventById, 
   getAssignsByEvent, 
   getAssignMasterData,
-  getAssignComments
+  getAssignComments,
+  getEventSolos
 } from "@/src/features/assign/api/assign-server-actions";
 import { AssignConfirmClient } from "@/src/features/assign/views/AssignConfirmClient";
 import { notFound } from "next/navigation";
@@ -32,11 +33,12 @@ export default async function AssignConfirmPage({
   const { eventId } = await searchParams;
   if (!eventId) notFound();
 
-  const [event, assigns, masterData, comments] = await Promise.all([
+  const [event, assigns, masterData, comments, eventSolos] = await Promise.all([
     getEventById(eventId),
     getAssignsByEvent(eventId),
     getAssignMasterData(),
     getAssignComments(eventId),
+    getEventSolos(eventId),
   ]);
 
   if (!event) notFound();
@@ -44,6 +46,7 @@ export default async function AssignConfirmPage({
   return <AssignConfirmClient 
     event={event} 
     assigns={assigns} 
+    eventSolos={eventSolos}
     masterData={masterData} 
     initialComments={comments}
   />;

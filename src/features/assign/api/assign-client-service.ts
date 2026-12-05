@@ -72,3 +72,37 @@ export async function deleteAssignComment(eventId: string, uid: string, type: "a
   const commentId = `${eventId}_${uid}_${type}`;
   await archiveAndDeleteDoc("assignComments", commentId);
 }
+
+/**
+ * ソロ詳細割り当て（どの曲のどのパートの何番か）を専用コレクション eventSolos へ保存
+ */
+export async function saveEventSolo(
+  eventId: string,
+  songId: string,
+  sectionId: string,
+  partNames: string[]
+) {
+  const docId = `${eventId}_${songId}_${sectionId}`;
+  const cleanedParts = Array.from(new Set(partNames.map(p => p.trim()).filter(Boolean)));
+  const ref = doc(db, "eventSolos", docId);
+  await setDoc(
+    ref,
+    {
+      eventId,
+      songId,
+      sectionId,
+      partNames: cleanedParts,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+  return docId;
+}
+
+/**
+ * ソロ詳細割り当て（eventSolos）を削除
+ */
+export async function deleteEventSolo(eventId: string, songId: string, sectionId: string) {
+  const docId = `${eventId}_${songId}_${sectionId}`;
+  await archiveAndDeleteDoc("eventSolos", docId);
+}

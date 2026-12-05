@@ -183,7 +183,12 @@ Streak Navi では、モジュールごとの細やかな権限分離（Role-Bas
   - **楽器連動型編集フィルタ**: ログインユーザーが担当している楽器（`myInstrumentIds`）に一致するパートのみを編集対象として抽出し、他パートの譜割りを誤って上書きする事故を未然防止。
   - **プレイリストURL自動生成**: セットリストの全曲からYouTube動画IDを抽出し、ワンクリックで全曲連続再生できるプレイリストURL（`youtube.com/watch_videos?video_ids=...`）を自動生成。
   - **スムーズな画面遷移と操作性**: 確認画面（`/assign/confirm`）ではカード幅いっぱいの大きな編集ボタンを配置。編集画面（`/assign/edit`）での登録・更新後は自動的に確認画面へ遷移。リセット操作も他画面と統一された「クリア」ボタン（灰色、確認ダイアログ「編集前に戻しますか？」付き）を採用。
-  - **ソロ・フィーチャー（Feat）のハイライト表示**: イベント側で設定されたソロ対象パート（ウォームイエロー＆「Solo」バッジ）およびフィーチャー対象パート（淡いローズピンク＆「Feat」バッジ）のセルを、確認画面および編集画面で視覚的に強調（横幅が膨らまないコンパクト設計）。
+  - **ソロ情報の2段階管理（イベント＝パート単位 ／ 譜割り＝番手決定）と専用コレクション (`eventSolos`)**:
+    - **イベント画面 (`/event/edit`, `SoloFeatureModal`)**: 「どの曲のどのパート（`sections` コレクション）」にソロがあるかまでを `events.soloSections` (`{ songId, sectionId }[]`) として設定。譜面マスタ読み込み時もパート名から自動でセクション単位へ変換。
+    - **譜割り編集画面 (`/assign/edit`)**: イベント側でソロ対象に指定された曲・セクションの各番手セルに **「☆ Solo / ★ Solo」トグルボタン** を表示し、具体的に何番（`partName`）がソロを担当するか（同一セクション内の複数番手にも対応）を専用コレクション `eventSolos` (`{eventId}_{songId}_{sectionId}`) へ保存。
+    - **ソロ未設定の保存時確認ダイアログ**: 編集対象セクションにソロ指定曲があるにもかかわらず番手が未設定の曲が残っている場合、行ヘッダーに `Solo未設定` バッジを表示し、「更新する」押下時に未設定の曲名・パート名を列挙した確認ダイアログ（`showDialog`）を表示して見落としを防止。
+    - **イベント確認・譜割り確認画面との完全連動**: `eventSolos` で決定された番手は、イベント確認画面（例：`Solo: 🎷サックス (Ts1)`）および譜割り確認画面のセルハイライト・小計・メンバー詳細モーダルにリアルタイム反映。過去イベントの既存ソロデータも全件 `soloSections` + `eventSolos` へ完全移行済み。
+  - **ソロ・フィーチャー（Feat）のハイライト表示**: `eventSolos` で設定されたソロ担当番手（ウォームイエロー＆「Solo」バッジ）およびフィーチャー対象パート（淡いローズピンク＆「Feat」バッジ）のセルを、確認画面および編集画面で視覚的に強調（横幅が膨らまないコンパクト設計）。
   - **ソロ・Feat小計と楽器順集計（確認＆編集リアルタイム連動）**: 各メンバーの演奏曲数に加え、ソロ担当曲数（`ソロ 〇曲`）およびフィーチャー担当曲数（`Feat 〇曲`）を集計・バッジ表示（該当担当があるメンバーは強調バッジ）。セクション内の小計は名前順ではなく、楽器マスタおよびパート設定順に基づき「楽器順」にグループ化して整列表示。確認画面だけでなく編集画面（`/assign/edit`）にも搭載され、プルダウン選択の変更に連動してリアルタイムに小計・ソロ・Feat数が即座に自動再計算・更新される。
   - **自セクション優先表示と他セクションの折り畳み**: ログインユーザーの所属セクションの小計カードを最優先で上部に表示（「あなたのセクション」バッジ付）。自分以外のセクションの小計は「その他の小計」としてアコーディオン（折り畳み）形式で整理し、ワンタップで展開・確認可能。
   - **譜割りコメント機能 (`assignComments`)**: 各メンバーがイベント出欠回答と同様の清潔なリストUIで、「全体向け」または「パート向け（自パート）」のコメントを投稿・編集・削除可能。確認画面下部にてアバター、名前、宛先バッジ（全体/パート）、投稿日時、コメント本文が一覧表示され、フィルタータブ（すべて / 全体向け / 自パート）による絞り込み閲覧に対応。
@@ -194,7 +199,7 @@ Streak Navi では、モジュールごとの細やかな権限分離（Role-Bas
     - **楽器構成の自動統合**: セットリスト全曲の譜面マスタに登録されているセクション別パートを重複なく統合（ユニオン）し、使用楽器（`instrumentId`）も含めてイベントの楽器構成を一発で構築。
     - **ソロ・Featの自動読み込み**: 各曲の譜面マスタに設定されているソロパートおよびフィーチャーパートを、イベントの対象曲・対象パートとして一括抽出し反映。新規作成時における初期補完に加え、セットリスト変更後もワンタップで上書き反映可能。
     - **ソロ・フィーチャー設定モーダルとの連動**: `SoloFeatureModal` 内部にも「譜面マスタからソロ・Featを読み込む」ボタンを配置し、モーダル内でも直接譜面マスタの設定を取り込み可能。
-  - **ソロ・フィーチャー一括設定モーダル (`SoloFeatureModal`)**: イベント編集画面にて、セットリスト内の全曲を一覧列挙しつつ、楽器構成で入力された全パートをプルダウン選択肢としてソロおよびフィーチャーを1つのモーダル上で直感的に複数設定・管理可能。追加されたパートはチップ形式で表示されワンタップで削除可能。
+  - **ソロ・フィーチャー一括設定モーダル (`SoloFeatureModal`)**: イベント編集画面にて、セットリスト内の全曲を一覧列挙しつつ、ソロは `sections` マスタ（パート/セクション単位）、フィーチャーは楽器構成の番手単位で直感的に複数設定・管理可能。追加された項目はチップ形式で表示されワンタップで削除可能。
 - **画面構成**:
   - 一覧: `/assign`
   - 編集: `/assign/edit?eventId=xxx`
@@ -431,7 +436,8 @@ Firestore のセキュリティルール（`firestore.rules`）に基づき、�
 | `users/{uid}/private/location`   | `location`               | `prefectureId`, `municipalityId`                                                                                                                                                                                                               | 本人のみ                         | 本人のみ                                             |
 | `scores`                         | 自動採番                 | `title`, `abbreviation`, `files` (`name`, `url`, `path`), `genres`, `referenceTrack`, `youtubeId`, `isDispTop`                                                                                                                                 | 全員（公開可）                   | `isScoreAdmin`                                       |
 | `scoreDownloadLogs`              | 自動採番                 | `uid`, `userName`, `scoreId`, `scoreTitle`, `fileName`, `fileUrl`, `date`, `createdAt`                                                                                                                                                         | `isScoreAdmin` / `isSystemAdmin` | 全メンバー（追記のみ、改ざん禁止）                   |
-| `events`                         | 自動採番                 | `title`, `attendanceType`, `date`, `candidateDates`, `placeName`, `prefectureId`, `municipalityId`, `setlist`, `instrumentConfig`, `solos`                                                                                                     | 全メンバー                       | `isEventAdmin`                                       |
+| `events`                         | 自動採番                 | `title`, `attendanceType`, `date`, `candidateDates`, `placeName`, `prefectureId`, `municipalityId`, `setlist`, `instrumentConfig`, `soloSections`, `features`                                                                                  | 全メンバー                       | `isEventAdmin`                                       |
+| `eventSolos`                     | `{eventId}_{songId}_{sectionId}` | `eventId`, `songId`, `sectionId`, `partNames`（ソロ担当番手配列）, `updatedAt`                                                                                                                                                              | 全メンバー                       | 全メンバー（譜割り編集画面より設定）                 |
 | `eventAttendanceAnswers`         | `{eventId}_{uid}`        | `eventId`, `uid`, `status`, `comment`                                                                                                                                                                                                          | 全メンバー                       | 本人 / `isEventAdmin`                                |
 | `eventAdjustAnswers`             | `{eventId}_{uid}`        | `eventId`, `uid`, `answers` (`{ [date]: statusId }`), `comment`                                                                                                                                                                                | 全メンバー                       | 本人 / `isEventAdmin`                                |
 | `eventRecordings`                | 自動採番                 | `eventId`, `uid`, `title`, `url`                                                                                                                                                                                                               | 全メンバー                       | 本人（作成） / 本人 or `isEventAdmin`（削除）        |

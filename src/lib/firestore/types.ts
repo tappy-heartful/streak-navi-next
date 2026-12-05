@@ -314,6 +314,22 @@ export interface EventSolo {
   partName: string;
 }
 
+/** イベント画面で設定する「どの曲のどのパート(sectionId)にソロがあるか」 */
+export interface EventSoloSection {
+  songId: string;
+  sectionId: string;
+}
+
+/** 専用コレクション `eventSolos` に保存する「どの曲のどのパートの何番(partName)がソロを担当するか」 */
+export interface SoloAssignment {
+  id: string; // `${eventId}_${songId}_${sectionId}`
+  eventId: string;
+  songId: string;
+  sectionId: string;
+  partNames: string[];
+  updatedAt?: number;
+}
+
 export type EventFeature = EventSolo;
 
 export interface Event {
@@ -341,6 +357,7 @@ export interface Event {
   allowAssign?: boolean;
   setlist?: SetlistGroup[];
   instrumentConfig?: Record<string, InstrumentPart[]>;
+  soloSections?: EventSoloSection[];
   solos?: EventSolo[];
   features?: EventFeature[];
   isVenueReserved?: boolean;

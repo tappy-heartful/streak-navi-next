@@ -7,8 +7,9 @@ import { useBreadcrumb } from "@/src/contexts/BreadcrumbContext";
 import { BaseLayout } from "@/src/components/Layout/BaseLayout";
 import { FormFooter } from "@/src/components/Form/FormFooter";
 import { Modal } from "@/src/components/Modal";
-import { Event, Score, Section, Instrument, Studio, SetlistGroup, InstrumentPart, Prefecture, Municipality, EventSolo } from "@/src/lib/firestore/types";
+import { Event, Score, Section, Instrument, Studio, SetlistGroup, InstrumentPart, Prefecture, Municipality, EventSoloSection, EventFeature } from "@/src/lib/firestore/types";
 import { addEvent, updateEvent } from "@/src/features/event/api/event-client-service";
+import { extractSoloSectionsFromScores, getEffectiveSoloSections } from "@/src/features/assign/lib/solo-utils";
 import { showDialog, showSpinner, hideSpinner, dotDateToHyphen, hyphenDateToDot, format } from "@/src/lib/functions";
 import { SetlistEdit } from "@/src/components/Setlist/SetlistEdit";
 import { collection, getDocs } from "firebase/firestore";
@@ -144,20 +145,23 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
       };
     });
 
-    // 2. ソロ
-    const newSolos: EventSolo[] = [];
-    targetScores.forEach(score => {
-      (score.solos || []).forEach(s => {
-        const pName = s.partName.trim();
-        if (!pName) return;
-        if (!newSolos.some(exist => exist.songId === score.id && exist.partName === pName)) {
-          newSolos.push({ songId: score.id, partName: pName });
-        }
-      });
+    const instrumentsMap: Record<string, Instrument> = {};
+    instruments.forEach(inst => { instrumentsMap[inst.id] = inst; });
+
+    const newConfigRecord: Record<string, InstrumentPart[]> = {};
+    newConfig.forEach(sec => {
+      newConfigRecord[sec.sectionId] = sec.parts.filter(p => p.partName || p.instrumentId);
     });
 
+    // 2. ソロ（パート/セクション単位）
+    const newSoloSections: EventSoloSection[] = extractSoloSectionsFromScores(
+      targetScores,
+      newConfigRecord,
+      instrumentsMap
+    );
+
     // 3. フィーチャー
-    const newFeatures: EventSolo[] = [];
+    const newFeatures: EventFeature[] = [];
     targetScores.forEach(score => {
       (score.features || []).forEach(f => {
         const pName = f.partName.trim();
@@ -174,10 +178,10 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
       songCount: targetScores.length,
       hasAnyConfig,
       newConfig,
-      newSolos,
+      newSoloSections,
       newFeatures,
     };
-  }, [sections, scores]);
+  }, [sections, scores, instruments]);
 
   // Instrument config: 初期値設定
   const initInstrumentConfig = () => {
@@ -210,16 +214,19 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
 
   const [instrumentConfig, setInstrumentConfig] = useState<InstrumentSectionState[]>(initInstrumentConfig);
 
-  const [solos, setSolos] = useState<EventSolo[]>(() => {
-    if (initialEvent?.solos && initialEvent.solos.length > 0) {
-      return initialEvent.solos;
+  const [soloSections, setSoloSections] = useState<EventSoloSection[]>(() => {
+    if (initialEvent) {
+      const effective = getEffectiveSoloSections(initialEvent);
+      if (effective.length > 0 || Array.isArray(initialEvent.soloSections)) {
+        return effective;
+      }
     }
     const initialSetlist = initialEvent?.setlist?.map(g => ({ title: g.title, songIds: g.songIds || [] })) || [{ title: "", songIds: [] }];
     const extracted = extractConfigAndSolosFromSetlist(initialSetlist);
-    return extracted.newSolos;
+    return extracted.newSoloSections;
   });
 
-  const [features, setFeatures] = useState<EventSolo[]>(() => {
+  const [features, setFeatures] = useState<EventFeature[]>(() => {
     if (initialEvent?.features && initialEvent.features.length > 0) {
       return initialEvent.features;
     }
@@ -231,8 +238,11 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
   const [soloFeatureModalOpen, setSoloFeatureModalOpen] = useState(false);
 
   useEffect(() => {
-    if (initialEvent?.solos && initialEvent.solos.length > 0) {
-      setSolos(initialEvent.solos);
+    if (initialEvent) {
+      const effective = getEffectiveSoloSections(initialEvent);
+      if (effective.length > 0 || Array.isArray(initialEvent.soloSections)) {
+        setSoloSections(effective);
+      }
     }
     if (initialEvent?.features && initialEvent.features.length > 0) {
       setFeatures(initialEvent.features);
@@ -409,13 +419,13 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
     if (extracted.hasAnyConfig) {
       setInstrumentConfig(extracted.newConfig);
     }
-    setSolos(extracted.newSolos);
+    setSoloSections(extracted.newSoloSections);
     setFeatures(extracted.newFeatures);
 
     await showDialog(
       `セットリストから反映が完了しました！\n` +
       `・楽器構成: ${totalParts}パート\n` +
-      `・ソロ: ${extracted.newSolos.length}件\n` +
+      `・ソロ（パート単位）: ${extracted.newSoloSections.length}件\n` +
       `・フィーチャー: ${extracted.newFeatures.length}件`,
       true
     );
@@ -554,7 +564,7 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
       allowAssign,
       setlist,
       instrumentConfig: instrConfig,
-      solos: allowAssign ? solos.filter(s => s.songId && s.partName) : [],
+      soloSections: allowAssign ? soloSections.filter(s => s.songId && s.sectionId) : [],
       features: allowAssign ? features.filter(f => f.songId && f.partName) : [],
       isVenueReserved,
       createdBy: initialEvent?.createdBy || userData?.displayName || "",
@@ -1019,7 +1029,7 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
           <div className="form-group">
             <label>ソロ・フィーチャー設定 (譜割り用)</label>
             <p style={{ fontSize: "12px", color: "#666", marginBottom: "8px" }}>
-              曲ごとのソロパートおよびフィーチャー（Feat）パートを設定できます。譜割り確認・編集画面でハイライト表示されます。
+              曲ごとのソロ対象パート（セクション）およびフィーチャー（Feat）を設定できます。具体的なソロ担当番号（1st / Ts1 等）は譜割り編集画面で設定します。
             </p>
             <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap", marginBottom: "8px" }}>
               <button
@@ -1031,14 +1041,14 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
                 <i className="fa-solid fa-sliders" /> ソロ・フィーチャーを設定する
               </button>
               <div style={{ fontSize: "13px", color: "#475569" }}>
-                <span>ソロ: <strong>{solos.length}</strong>箇所</span>
+                <span>ソロ: <strong>{soloSections.length}</strong>箇所</span>
                 <span style={{ margin: "0 6px" }}>/</span>
                 <span>Feat: <strong>{features.length}</strong>箇所</span>
               </div>
             </div>
 
             {/* 設定サマリのプレビューカード */}
-            {(solos.length > 0 || features.length > 0) && (
+            {(soloSections.length > 0 || features.length > 0) && (
               <div style={{
                 backgroundColor: "#f8fafc",
                 border: "1px solid #e2e8f0",
@@ -1049,25 +1059,28 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
                 flexDirection: "column",
                 gap: "6px"
               }}>
-                {Array.from(new Set([...solos.map(s => s.songId), ...features.map(f => f.songId)])).map(songId => {
+                {Array.from(new Set([...soloSections.map(s => s.songId), ...features.map(f => f.songId)])).map(songId => {
                   const score = scores.find(s => s.id === songId);
                   const songName = score?.abbreviation || score?.title || "曲名不明";
-                  const songSolos = solos.filter(s => s.songId === songId);
+                  const songSoloSections = soloSections.filter(s => s.songId === songId);
                   const songFeatures = features.filter(f => f.songId === songId);
                   return (
                     <div key={songId} style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                       <span style={{ fontWeight: 700, color: "#1e293b" }}>{songName}:</span>
-                      {songSolos.map(s => (
-                        <span key={s.partName} style={{
-                          backgroundColor: "#fef08a",
-                          color: "#713f12",
-                          padding: "1px 6px",
-                          borderRadius: "4px",
-                          fontWeight: 600
-                        }}>
-                          Solo: {s.partName}
-                        </span>
-                      ))}
+                      {songSoloSections.map(s => {
+                        const secName = sections.find(sec => sec.id === s.sectionId)?.name || s.sectionId;
+                        return (
+                          <span key={s.sectionId} style={{
+                            backgroundColor: "#fef08a",
+                            color: "#713f12",
+                            padding: "1px 6px",
+                            borderRadius: "4px",
+                            fontWeight: 600
+                          }}>
+                            Solo: {secName}
+                          </span>
+                        );
+                      })}
                       {songFeatures.map(f => (
                         <span key={f.partName} style={{
                           backgroundColor: "#fce7f3",
@@ -1166,11 +1179,16 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
         onClose={() => setSoloFeatureModalOpen(false)}
         setlistGroups={setlistGroups}
         scores={scores}
+        sections={sections}
         availableParts={availableParts}
-        solos={solos}
+        instrumentConfig={Object.fromEntries(
+          instrumentConfig.map(sec => [sec.sectionId, sec.parts.filter(p => p.partName || p.instrumentId)])
+        )}
+        instruments={instruments}
+        soloSections={soloSections}
         features={features}
-        onSave={(newSolos, newFeatures) => {
-          setSolos(newSolos);
+        onSave={(newSoloSections, newFeatures) => {
+          setSoloSections(newSoloSections);
           setFeatures(newFeatures);
         }}
       />
