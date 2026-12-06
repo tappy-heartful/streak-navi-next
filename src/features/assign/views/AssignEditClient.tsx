@@ -595,15 +595,40 @@ export function AssignEditClient({ event, initialAssigns, initialEventSolos = []
     }));
   };
 
-  // ソロ担当番手（partName）のON/OFF切り替え
-  const handleToggleSolo = (songId: string, sectionId: string, partName: string) => {
+  // ソロ担当番手（partName）の選択制御（1枠=ラジオ制御、複数枠=上限付きチェックボックス制御）
+  const handleToggleSolo = (
+    songId: string,
+    sectionId: string,
+    partName: string,
+    requiredCount: number
+  ) => {
     const key = `${songId}__${sectionId}`;
+    const limit = normalizeSoloCount(requiredCount);
+    const validPartNames = new Set(
+      (event.instrumentConfig?.[sectionId] || []).map(p => p.partName).filter(Boolean)
+    );
+
     setSoloMap(prev => {
-      const current = prev[key] || [];
+      const current = (prev[key] || []).filter(p =>
+        validPartNames.size === 0 ? Boolean(p) : validPartNames.has(p)
+      );
       const exists = current.includes(partName);
-      const nextParts = exists
-        ? current.filter(p => p !== partName)
-        : [...current, partName];
+
+      let nextParts: string[];
+      if (limit === 1) {
+        // ラジオボタン的制御: 未選択タップで単独切替、選択中再タップで解除
+        nextParts = exists ? [] : [partName];
+      } else {
+        // チェックボックス的制御（上限キャップあり）
+        if (exists) {
+          nextParts = current.filter(p => p !== partName);
+        } else if (current.length >= limit) {
+          return prev;
+        } else {
+          nextParts = [...current, partName];
+        }
+      }
+
       return {
         ...prev,
         [key]: nextParts,
@@ -966,7 +991,7 @@ export function AssignEditClient({ event, initialAssigns, initialEventSolos = []
             </div>
 
             <p className={styles.soloCardHint}>
-              イベントで設定されたソロ枠に対して、担当する番手をタップして選択してください（複数ソロがある曲は複数選択できます）。
+              1枠の曲は<strong>ラジオボタン</strong>（1つ選択・再タップで解除）、複数枠の曲は<strong>チェックボックス</strong>（設定された枠数まで選択）で担当番手を指定してください。
             </p>
 
             {/* 既にソロが決まっているメンバー一覧 */}
@@ -1000,9 +1025,11 @@ export function AssignEditClient({ event, initialAssigns, initialEventSolos = []
             {/* 曲×セクションごとのソロ設定リスト */}
             <div className={styles.soloSongList}>
               {soloCardItems.map(item => {
+                const isSingle = item.requiredCount === 1;
                 const assignedCount = item.selectedParts.length;
                 const remainingCount = Math.max(0, item.requiredCount - assignedCount);
                 const isFulfilled = assignedCount >= item.requiredCount;
+                const isAtLimit = !isSingle && assignedCount >= item.requiredCount;
 
                 const ownDecidedEntries = item.selectedParts.map(partName => {
                   const uid = currentMap[item.songId]?.[partName] || "";
@@ -1024,6 +1051,19 @@ export function AssignEditClient({ event, initialAssigns, initialEventSolos = []
                         {item.groupTitle && (
                           <span className={styles.soloGroupTag}>{item.groupTitle}</span>
                         )}
+                        <span
+                          className={
+                            isSingle ? styles.soloModeBadgeRadio : styles.soloModeBadgeCheckbox
+                          }
+                        >
+                          <i
+                            className={
+                              isSingle ? "fa-regular fa-circle-dot" : "fa-regular fa-square-check"
+                            }
+                            aria-hidden="true"
+                          />
+                          {isSingle ? "1つ選択" : `最大${item.requiredCount}つ選択`}
+                        </span>
                       </div>
                       <div className={styles.soloSlotMetaRow}>
                         <span className={styles.soloSectionSlotText}>
@@ -1072,10 +1112,15 @@ export function AssignEditClient({ event, initialAssigns, initialEventSolos = []
                       </div>
                     )}
 
-                    {/* 番手選択ボタン群 */}
-                    <div className={styles.soloPartButtonGrid}>
+                    {/* 番手選択ボタン群（1枠=ラジオ、複数枠=上限付きチェックボックス） */}
+                    <div
+                      className={styles.soloPartButtonGrid}
+                      role={isSingle ? "radiogroup" : "group"}
+                      aria-label={`${item.songLabel} ${item.sectionName} ソロ番手選択`}
+                    >
                       {item.sectionParts.map(p => {
                         const isSelected = item.selectedParts.includes(p.partName);
+                        const isDisabledByLimit = !isSelected && isAtLimit;
                         const assignedUid = currentMap[item.songId]?.[p.partName] || "";
                         const assignedUser =
                           assignedUid && assignedUid !== "ー" ? masterData.users[assignedUid] : undefined;
@@ -1089,27 +1134,58 @@ export function AssignEditClient({ event, initialAssigns, initialEventSolos = []
                           <button
                             key={p.partName}
                             type="button"
-                            className={`${styles.soloPartBtn} ${isSelected ? styles.soloPartBtnActive : ""}`}
-                            onClick={() => handleToggleSolo(item.songId, item.sectionId, p.partName)}
-                            aria-pressed={isSelected}
+                            role={isSingle ? "radio" : "checkbox"}
+                            aria-checked={isSelected}
+                            disabled={isDisabledByLimit}
+                            className={`${styles.soloPartBtn} ${
+                              isSelected ? styles.soloPartBtnActive : ""
+                            } ${isDisabledByLimit ? styles.soloPartBtnDisabled : ""}`}
+                            onClick={() =>
+                              handleToggleSolo(
+                                item.songId,
+                                item.sectionId,
+                                p.partName,
+                                item.requiredCount
+                              )
+                            }
                             aria-label={`${item.songLabel} ${item.sectionName} ${p.partName} のソロ設定`}
                           >
-                            <span className={styles.soloPartBtnTop}>
-                              <span className={styles.soloPartStar} aria-hidden="true">
-                                {isSelected ? "★" : "☆"}
+                            {isSingle ? (
+                              <span
+                                className={`${styles.soloRadioIndicator} ${
+                                  isSelected ? styles.soloRadioIndicatorChecked : ""
+                                }`}
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <span
+                                className={`${styles.soloCheckboxIndicator} ${
+                                  isSelected ? styles.soloCheckboxIndicatorChecked : ""
+                                }`}
+                                aria-hidden="true"
+                              >
+                                {isSelected && <i className="fa-solid fa-check" />}
                               </span>
+                            )}
+                            <span className={styles.soloPartBtnContent}>
                               <span className={styles.soloPartName}>{p.partName}</span>
-                            </span>
-                            <span className={styles.soloPartMemberRow}>
-                              <span className={styles.soloPartMemberName}>{assignedName}</span>
-                              {totalMemberSolos > 0 && (
-                                <span className={styles.soloPartMemberTotal}>計{totalMemberSolos}</span>
-                              )}
+                              <span className={styles.soloPartMemberRow}>
+                                <span className={styles.soloPartMemberName}>{assignedName}</span>
+                                {totalMemberSolos > 0 && (
+                                  <span className={styles.soloPartMemberTotal}>計{totalMemberSolos}</span>
+                                )}
+                              </span>
                             </span>
                           </button>
                         );
                       })}
                     </div>
+
+                    {isAtLimit && (
+                      <p className={styles.soloLimitNotice}>
+                        上限（{item.requiredCount}枠）に達しています。別の番手を選ぶには選択中の枠を解除してください。
+                      </p>
+                    )}
                   </div>
                 );
               })}

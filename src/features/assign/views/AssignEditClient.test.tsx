@@ -81,6 +81,7 @@ const sampleEvent: Event = {
     "1": [
       { partName: "As1", instrumentId: "as" },
       { partName: "Ts1", instrumentId: "ts" },
+      { partName: "Bs", instrumentId: "bs" },
     ],
     "3": [
       { partName: "Tp2", instrumentId: "tp" },
@@ -132,6 +133,7 @@ const sampleMasterData: {
   instruments: {
     as: { id: "as", name: "Alto Sax", sectionId: "1" },
     ts: { id: "ts", name: "Tenor Sax", sectionId: "1" },
+    bs: { id: "bs", name: "Baritone Sax", sectionId: "1" },
     tp: { id: "tp", name: "Trumpet", sectionId: "3" },
   },
 };
@@ -233,7 +235,7 @@ describe("AssignEditClient（ソロ設定カードと未設定確認ダイアロ
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  it("ソロ設定カードでソロ番手(Ts1)をONにして更新すると通常確認ダイアログになり、eventSolosに保存される", async () => {
+  it("ソロが1枠の場合はラジオボタン制御となり、別番手を選ぶと自動で切り替わり1枠を超えない", async () => {
     mockShowDialog
       .mockResolvedValueOnce(true) // 更新確認OK
       .mockResolvedValueOnce(true); // 完了ダイアログOK
@@ -247,12 +249,26 @@ describe("AssignEditClient（ソロ設定カードと未設定確認ダイアロ
       />
     );
 
-    const soloToggle = screen.getByLabelText("A Train 🎷サックス Ts1 のソロ設定");
-    fireEvent.click(soloToggle);
+    const soloCard = screen.getByRole("region", { name: "ソロ設定" });
+    expect(soloCard.textContent).toContain("1つ選択");
 
+    const ts1Radio = screen.getByRole("radio", { name: "A Train 🎷サックス Ts1 のソロ設定" });
+    const as1Radio = screen.getByRole("radio", { name: "A Train 🎷サックス As1 のソロ設定" });
+
+    // Ts1 を選択
+    fireEvent.click(ts1Radio);
     expect(screen.queryByText("Solo未設定")).not.toBeInTheDocument();
-    expect(soloToggle).toHaveAttribute("aria-pressed", "true");
+    expect(ts1Radio).toHaveAttribute("aria-checked", "true");
+    expect(as1Radio).toHaveAttribute("aria-checked", "false");
 
+    // 別番手 As1 を選ぶと Ts1 が自動で外れて As1 のみに切り替わる（1枠を上回らない）
+    fireEvent.click(as1Radio);
+    expect(ts1Radio).toHaveAttribute("aria-checked", "false");
+    expect(as1Radio).toHaveAttribute("aria-checked", "true");
+    expect(soloCard.textContent).toContain("設定済 (1/1)");
+
+    // Ts1 に戻して保存
+    fireEvent.click(ts1Radio);
     fireEvent.click(screen.getByRole("button", { name: "更新する" }));
 
     await waitFor(() => {
@@ -262,7 +278,7 @@ describe("AssignEditClient（ソロ設定カードと未設定確認ダイアロ
     expect(mockPush).toHaveBeenCalledWith("/assign/confirm?eventId=ev1");
   });
 
-  it("1曲1パートに複数ソロ枠(count: 2)がある場合、1枠のみ設定だと未設定確認が出て、2枠設定すると通常確認で複数番手が保存される", async () => {
+  it("ソロが複数枠(count: 2)の場合はチェックボックス制御となり、上限到達時は未選択項目が無効化されて枠数を超えない", async () => {
     const multiSoloEvent: Event = {
       ...sampleEvent,
       soloSections: [{ songId: "song1", sectionId: "1", count: 2 }],
@@ -283,9 +299,16 @@ describe("AssignEditClient（ソロ設定カードと未設定確認ダイアロ
 
     const soloCard = screen.getByRole("region", { name: "ソロ設定" });
     expect(soloCard.textContent).toContain("🎷サックスのこの曲のソロ数: 2枠");
+    expect(soloCard.textContent).toContain("最大2つ選択");
+
+    const ts1Check = screen.getByRole("checkbox", { name: "A Train 🎷サックス Ts1 のソロ設定" });
+    const as1Check = screen.getByRole("checkbox", { name: "A Train 🎷サックス As1 のソロ設定" });
+    const bsCheck = screen.getByRole("checkbox", { name: "A Train 🎷サックス Bs のソロ設定" });
 
     // 1枠目のみ選択（Ts1）
-    fireEvent.click(screen.getByLabelText("A Train 🎷サックス Ts1 のソロ設定"));
+    fireEvent.click(ts1Check);
+    expect(ts1Check).toHaveAttribute("aria-checked", "true");
+    expect(bsCheck).not.toBeDisabled();
     expect(soloCard.textContent).toContain("あと1枠未設定 (1/2)");
 
     // 1枠不足で更新すると未設定確認ダイアログ
@@ -295,11 +318,25 @@ describe("AssignEditClient（ソロ設定カードと未設定確認ダイアロ
     });
     expect(mockShowDialog.mock.calls[0][0] as string).toContain("A Train（🎷サックス：1/2枠 設定済）");
 
-    // 2枠目を選択（As1）
-    fireEvent.click(screen.getByLabelText("A Train 🎷サックス As1 のソロ設定"));
+    // 2枠目を選択（As1）→ 上限2枠に到達し、未選択の Bs は無効化される
+    fireEvent.click(as1Check);
+    expect(as1Check).toHaveAttribute("aria-checked", "true");
+    expect(bsCheck).toBeDisabled();
     expect(soloCard.textContent).toContain("設定済 (2/2)");
+    expect(soloCard.textContent).toContain("上限（2枠）に達しています");
     expect(screen.queryByText("Solo未設定")).not.toBeInTheDocument();
 
+    // 無効化された Bs を押しても3枠目は追加されない
+    fireEvent.click(bsCheck);
+    expect(bsCheck).toHaveAttribute("aria-checked", "false");
+
+    // 選択済みの Ts1 を解除すると Bs が再び選択可能になる
+    fireEvent.click(ts1Check);
+    expect(ts1Check).toHaveAttribute("aria-checked", "false");
+    expect(bsCheck).not.toBeDisabled();
+
+    // Ts1 を再び選択して2枠で保存
+    fireEvent.click(ts1Check);
     fireEvent.click(screen.getByRole("button", { name: "更新する" }));
     await waitFor(() => {
       expect(mockSaveEventSolo).toHaveBeenCalledWith("ev1", "song1", "1", ["As1", "Ts1"]);
@@ -324,12 +361,12 @@ describe("AssignEditClient（ソロ設定カードと未設定確認ダイアロ
       />
     );
 
-    const soloToggle = screen.getByLabelText("A Train 🎷サックス Ts1 のソロ設定");
-    expect(soloToggle).toHaveAttribute("aria-pressed", "true");
+    const soloToggle = screen.getByRole("radio", { name: "A Train 🎷サックス Ts1 のソロ設定" });
+    expect(soloToggle).toHaveAttribute("aria-checked", "true");
     expect(screen.queryByText("Solo未設定")).not.toBeInTheDocument();
 
     fireEvent.click(soloToggle);
-    expect(soloToggle).toHaveAttribute("aria-pressed", "false");
+    expect(soloToggle).toHaveAttribute("aria-checked", "false");
     expect(screen.getByText("Solo未設定")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "更新する" }));
