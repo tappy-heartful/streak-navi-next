@@ -492,24 +492,24 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
         await showDialog("候補日を1つ以上入力してください", true);
         return;
       }
+      if (!acceptStartDate || !acceptEndDate) {
+        await showDialog("受付期間は必須です", true);
+        return;
+      }
+      if (acceptStartDate > acceptEndDate) {
+        await showDialog("受付終了日は開始日以降にしてください", true);
+        return;
+      }
+      if (mode === "new" || mode === "copy") {
+        const todayStr = format(new Date(), "yyyy-MM-dd");
+        if (acceptStartDate <= todayStr) {
+          await showDialog("受付開始日は明日以降にしてください", true);
+          return;
+        }
+      }
     } else if (!date) {
       await showDialog("日付は必須です", true);
       return;
-    }
-    if (!acceptStartDate || !acceptEndDate) {
-      await showDialog("受付期間は必須です", true);
-      return;
-    }
-    if (acceptStartDate > acceptEndDate) {
-      await showDialog("受付終了日は開始日以降にしてください", true);
-      return;
-    }
-    if (mode === "new" || mode === "copy") {
-      const todayStr = format(new Date(), "yyyy-MM-dd");
-      if (acceptStartDate <= todayStr) {
-        await showDialog("受付開始日は明日以降にしてください", true);
-        return;
-      }
     }
 
     const confirmed = await showDialog(`イベントを${isEdit ? "更新" : "登録"}しますか？`);
@@ -550,8 +550,8 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
       attendanceType,
       date: attendanceType === "attendance" ? hyphenDateToDot(date) : "",
       candidateDates: attendanceType === "schedule" ? candidateDates.filter(Boolean).map(hyphenDateToDot).sort() : [],
-      acceptStartDate: hyphenDateToDot(acceptStartDate),
-      acceptEndDate: hyphenDateToDot(acceptEndDate),
+      acceptStartDate: attendanceType === "schedule" ? hyphenDateToDot(acceptStartDate) : "",
+      acceptEndDate: attendanceType === "schedule" ? hyphenDateToDot(acceptEndDate) : "",
       placeName,
       prefectureId,
       municipalityId,
@@ -678,23 +678,25 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
           </div>
         )}
 
-        {/* 受付期間 */}
-        <div className="form-group">
-          <label>{attendanceType === "schedule" ? "日程調整受付期間" : "出欠受付期間"} <span className="required">*</span></label>
-          <div className="form-group-dates">
-            <input
-              type="date"
-              value={acceptStartDate}
-              onChange={e => setAcceptStartDate(e.target.value)}
-            />
-            ～
-            <input
-              type="date"
-              value={acceptEndDate}
-              onChange={e => setAcceptEndDate(e.target.value)}
-            />
+        {/* 受付期間（日程調整のみ） */}
+        {attendanceType === "schedule" && (
+          <div className="form-group">
+            <label>日程調整受付期間 <span className="required">*</span></label>
+            <div className="form-group-dates">
+              <input
+                type="date"
+                value={acceptStartDate}
+                onChange={e => setAcceptStartDate(e.target.value)}
+              />
+              ～
+              <input
+                type="date"
+                value={acceptEndDate}
+                onChange={e => setAcceptEndDate(e.target.value)}
+              />
+            </div>
           </div>
-        </div>
+        )}
 
         {/* タイトル */}
         <div className="form-group">

@@ -48,7 +48,6 @@ export default function LineLogListClient() {
   // パンくずリストの設定
   useEffect(() => {
     setBreadcrumbs([
-      { title: "通知設定", href: "/notice" },
       { title: "LINE送信履歴" },
     ]);
   }, [setBreadcrumbs]);
@@ -393,8 +392,8 @@ export default function LineLogListClient() {
 
       {/* 下部ナビゲーション */}
       <div className={styles.navBottom}>
-        <Link href="/notice" className={styles.backNoticeLink}>
-          <i className="fa-solid fa-arrow-left"></i> 通知設定に戻る
+        <Link href="/home" className={styles.backNoticeLink}>
+          <i className="fa-solid fa-arrow-left"></i> ホームに戻る
         </Link>
       </div>
     </div>

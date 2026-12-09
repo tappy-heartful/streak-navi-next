@@ -4,6 +4,16 @@ import { sendLinePushMessage, sendLineGroupMessage } from "@/src/lib/line";
 import { calculateBalanceAccounting, getSeasonPeriod } from "@/src/features/accounting/lib/accounting-calculator";
 import { getJSTDate, format } from "@/src/lib/functions";
 import { AccountingSeason, AccountingSeasonKey, User } from "@/src/lib/firestore/types";
+import { getAppSettingsServer } from "@/src/features/app-settings/api/app-settings-server-actions";
+import { getDayOfWeekLabel } from "@/src/features/app-settings/lib/day-of-week";
+import { buildWeeklyGroupLineNotification } from "@/src/features/home/lib/announcement-builder";
+import {
+  AcceptanceReminderKind,
+  buildAcceptanceReminderMessage,
+  buildAcceptanceTargetUrl,
+  findUnansweredUserIds,
+  getAcceptanceReminderPhase,
+} from "@/src/features/cron/lib/reminder-builder";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || "https://streak-navi.vercel.app";
 const REMIND_INTERVAL_DAYS = 7;
@@ -44,9 +54,10 @@ export interface DailyCronResult {
   success: boolean;
   timestamp: string;
   isForce: boolean;
-  autoNoticeCount: number;
+  weeklyGroupNoticeSent: boolean;
   seasonNoticeSent: boolean;
   yesterdayEventNoticeCount: number;
+  acceptanceRemindCount: number;
   todoNoticeCount: number;
   travelSubsidyNoticeCount: number;
   accountingRemindCount: number;
@@ -72,19 +83,20 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
     log("⚠️ 警告: LINE_GROUP_ID または LINE_GROUP_ACCESS_TOKEN が未設定です。全体グループ宛て通知は送信されません。");
   }
 
-  let autoNoticeCount = 0;
+  let weeklyGroupNoticeSent = false;
   let seasonNoticeSent = false;
   let yesterdayEventNoticeCount = 0;
+  let acceptanceRemindCount = 0;
   let todoNoticeCount = 0;
   let travelSubsidyNoticeCount = 0;
   let accountingRemindCount = 0;
 
-  // 1. イベント・投票・曲募集の案内 (全体LINE)
+  // 1. 週次 全体LINEお知らせ（次のイベント・出欠受付中）★ホーム画面のお知らせと共通処理
   try {
-    log("--- 1. イベント・投票・曲募集の案内処理開始 ---");
-    autoNoticeCount = await execAutoNotification(todayStr, isForce, log);
+    log("--- 1. 週次 全体LINEお知らせ（次のイベント）処理開始 ---");
+    weeklyGroupNoticeSent = await execWeeklyGroupAnnouncement(now, nowJst, isForce, log);
   } catch (err: any) {
-    log(`❌ execAutoNotification エラー: ${err.message}`);
+    log(`❌ execWeeklyGroupAnnouncement エラー: ${err.message}`);
   }
 
   // 2. 会計シーズン終了翌日 (1/1, 4/1, 7/1, 10/1) の全体清算案内 (全体LINE)
@@ -103,25 +115,33 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
     log(`❌ execYesterdayEventNotice エラー: ${err.message}`);
   }
 
-  // 4. TODO期限前・超過リマインド (個別LINE)
+  // 4. 日程調整・曲募集・曲投票の受付開始・終了日リマインド (個別LINE・未回答者のみ)
   try {
-    log("--- 4. TODO期限リマインド処理開始 ---");
+    log("--- 4. 日程調整・曲募集・曲投票 受付開始/終了リマインド処理開始 ---");
+    acceptanceRemindCount = await execAcceptanceStartEndRemindNotification(todayStr, isForce, log);
+  } catch (err: any) {
+    log(`❌ execAcceptanceStartEndRemindNotification エラー: ${err.message}`);
+  }
+
+  // 5. TODO期限前・超過リマインド (個別LINE)
+  try {
+    log("--- 5. TODO期限リマインド処理開始 ---");
     todoNoticeCount = await execTodoDeadlineNotification(todayStr, isForce, log);
   } catch (err: any) {
     log(`❌ execTodoDeadlineNotification エラー: ${err.message}`);
   }
 
-  // 5. 旅費補助未提出リマインド (個別LINE)
+  // 6. 旅費補助未提出リマインド (個別LINE)
   try {
-    log("--- 5. 旅費補助未提出リマインド処理開始 ---");
+    log("--- 6. 旅費補助未提出リマインド処理開始 ---");
     travelSubsidyNoticeCount = await execPendingTravelSubsidyNotification(todayStr, isForce, log);
   } catch (err: any) {
     log(`❌ execPendingTravelSubsidyNotification エラー: ${err.message}`);
   }
 
-  // 6. 会計精算未入金・受取証跡リマインド (個別LINE) ★共通計算ロジック使用
+  // 7. 会計精算未入金・受取証跡リマインド (個別LINE) ★共通計算ロジック使用
   try {
-    log("--- 6. 会計精算リマインド処理開始 ---");
+    log("--- 7. 会計精算リマインド処理開始 ---");
     accountingRemindCount = await execAccountingRemindNotification(todayStr, isForce, log);
   } catch (err: any) {
     log(`❌ execAccountingRemindNotification エラー: ${err.message}`);
@@ -133,9 +153,10 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
     success: true,
     timestamp: new Date().toISOString(),
     isForce,
-    autoNoticeCount,
+    weeklyGroupNoticeSent,
     seasonNoticeSent,
     yesterdayEventNoticeCount,
+    acceptanceRemindCount,
     todoNoticeCount,
     travelSubsidyNoticeCount,
     accountingRemindCount,
@@ -144,79 +165,25 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
 }
 
 /**
- * 1. イベント・投票・曲募集の案内 (全体LINE)
+ * 1. 週次 全体LINEお知らせ（次のイベント・出欠受付中）
+ * アプリ設定(configs/appSettings)の指定曜日に実行し、ホーム画面と共通のロジックで生成する
  */
-async function execAutoNotification(todayStr: string, isForce: boolean, log: (m: string) => void): Promise<number> {
-  const configDoc = await adminDb.collection("configs").doc("noticeBase").get();
-  if (!configDoc.exists) {
-    log("通知設定(configs/noticeBase)が見つかりません。スキップします。");
-    return 0;
+async function execWeeklyGroupAnnouncement(
+  now: Date,
+  nowJst: Date,
+  isForce: boolean,
+  log: (m: string) => void
+): Promise<boolean> {
+  const appSettings = await getAppSettingsServer();
+  const targetDay = appSettings.weeklyLineDayOfWeek;
+  const todayDay = nowJst.getUTCDay();
+
+  if (!isForce && todayDay !== targetDay) {
+    log(
+      `[週次全体案内] 本日は${getDayOfWeekLabel(todayDay as 0 | 1 | 2 | 3 | 4 | 5 | 6)}のためスキップします（設定曜日: ${getDayOfWeekLabel(targetDay)}）。`
+    );
+    return false;
   }
-  const config = configDoc.data() || {};
-  let sentCount = 0;
-
-  const getTargetUrl = (colName: string, docId: string) => {
-    switch (colName) {
-      case "events": return `${BASE_URL}/event/confirm?eventId=${docId}`;
-      case "votes": return `${BASE_URL}/vote/confirm?voteId=${docId}`;
-      case "calls": return `${BASE_URL}/call/confirm?callId=${docId}`;
-      default: return BASE_URL;
-    }
-  };
-
-  const evaluateAndSend = async (
-    colName: string,
-    docs: FirebaseFirestore.QueryDocumentSnapshot[],
-    dateField: string,
-    settings: any[],
-    attendanceTypeFilter?: string
-  ) => {
-    if (!settings || settings.length === 0) return;
-
-    // 設定から対象日付マップを構築
-    const targetDateMap: Record<string, string[]> = {};
-    settings.forEach(s => {
-      const offset = s.beforeAfter === "before" ? Number(s.days || 0) : -Number(s.days || 0);
-      const dStr = offsetDateString(todayStr, offset);
-      if (!targetDateMap[dStr]) targetDateMap[dStr] = [];
-      targetDateMap[dStr].push(s.message);
-    });
-
-    for (const doc of docs) {
-      const data = doc.data();
-      const docId = doc.id;
-
-      if (attendanceTypeFilter && data.attendanceType !== attendanceTypeFilter) continue;
-      if (data.isAcceptingResponses === false) continue;
-
-      const contentDate = data[dateField];
-      if ((contentDate && targetDateMap[contentDate]) || isForce) {
-        const displayDate = data.date || data.targetDate || "";
-        const title = data.title || data.name || "名称未設定";
-        const url = getTargetUrl(colName, docId);
-        const messagesToSend = (contentDate && targetDateMap[contentDate]) ? targetDateMap[contentDate] : (settings[0]?.message ? [settings[0].message] : ["ご案内です"]);
-
-        for (const msg of messagesToSend) {
-          const fullMessage = `お疲れ様です！\n\n${msg}\n\n⭐${displayDate ? displayDate + "\n" : ""}${title}\n${url}`;
-          const messageId = await sendLineGroupMessage(
-            [{ type: "text", text: fullMessage }],
-            {
-              sourceCollection: colName,
-              sourceDocId: docId,
-              title: `${title} 自動案内`,
-              notificationType: colName === "events" ? "event" : colName === "votes" ? "vote" : "call",
-            }
-          );
-          if (messageId) {
-            sentCount++;
-            log(`[全体案内] 送信完了: ${colName}/${docId} (${title})`);
-          } else {
-            log(`⚠️ [全体案内] 送信スキップ/失敗: ${colName}/${docId} (${title}) - LINE_GROUP_ID やトークンをご確認ください`);
-          }
-        }
-      }
-    }
-  };
 
   const [eventsSnap, votesSnap, callsSnap] = await Promise.all([
     adminDb.collection("events").get(),
@@ -224,21 +191,239 @@ async function execAutoNotification(todayStr: string, isForce: boolean, log: (m:
     adminDb.collection("calls").get(),
   ]);
 
-  if (!eventsSnap.empty) {
-    await evaluateAndSend("events", eventsSnap.docs, "acceptStartDate", config.eventStartNotifications, "attendance");
-    await evaluateAndSend("events", eventsSnap.docs, "acceptEndDate", config.eventEndNotifications, "attendance");
-    await evaluateAndSend("events", eventsSnap.docs, "acceptStartDate", config.eventAdjStartNotifications, "schedule");
-    await evaluateAndSend("events", eventsSnap.docs, "acceptEndDate", config.eventAdjEndNotifications, "schedule");
+  const notification = buildWeeklyGroupLineNotification(
+    {
+      events: eventsSnap.docs.map(doc => {
+        const d = doc.data();
+        return {
+          id: doc.id,
+          title: d.title || "",
+          date: d.date || "",
+          attendanceType: d.attendanceType === "schedule" ? "schedule" : "attendance",
+          acceptStartDate: d.acceptStartDate || "",
+          acceptEndDate: d.acceptEndDate || "",
+          allowAssign: Boolean(d.allowAssign),
+        };
+      }),
+      votes: votesSnap.docs.map(doc => {
+        const d = doc.data();
+        return {
+          id: doc.id,
+          name: d.name || "",
+          acceptStartDate: d.acceptStartDate || "",
+          acceptEndDate: d.acceptEndDate || "",
+        };
+      }),
+      calls: callsSnap.docs.map(doc => {
+        const d = doc.data();
+        return {
+          id: doc.id,
+          title: d.title || "",
+          acceptStartDate: d.acceptStartDate || "",
+          acceptEndDate: d.acceptEndDate || "",
+        };
+      }),
+    },
+    BASE_URL,
+    now
+  );
+
+  if (!notification) {
+    log("[週次全体案内] 今後の予定イベントがないためスキップします。");
+    return false;
   }
 
-  if (!votesSnap.empty) {
-    await evaluateAndSend("votes", votesSnap.docs, "acceptStartDate", config.voteStartNotifications);
-    await evaluateAndSend("votes", votesSnap.docs, "acceptEndDate", config.voteEndNotifications);
-  }
+  const messageId = await sendLineGroupMessage(
+    [{ type: "text", text: notification.message }],
+    {
+      sourceCollection: "events",
+      sourceDocId: notification.eventId,
+      title: notification.title,
+      notificationType: "event",
+    }
+  );
 
-  if (!callsSnap.empty) {
-    await evaluateAndSend("calls", callsSnap.docs, "acceptStartDate", config.callStartNotifications);
-    await evaluateAndSend("calls", callsSnap.docs, "acceptEndDate", config.callEndNotifications);
+  if (messageId) {
+    log(`[週次全体案内] 送信完了: ${notification.title}`);
+    return true;
+  }
+  log(`⚠️ [週次全体案内] 送信失敗またはスキップ: ${notification.title} - LINE_GROUP_ID やトークンをご確認ください`);
+  return false;
+}
+
+/**
+ * 4. 日程調整・曲募集・曲投票の受付開始・終了日リマインド (個別LINE・未回答者のみ)
+ */
+async function execAcceptanceStartEndRemindNotification(
+  todayStr: string,
+  isForce: boolean,
+  log: (m: string) => void
+): Promise<number> {
+  const [
+    eventsSnap,
+    callsSnap,
+    votesSnap,
+    usersSnap,
+    lineMsgSnap,
+    adjustAnswersSnap,
+    callAnswersSnap,
+    voteAnswersSnap,
+  ] = await Promise.all([
+    adminDb.collection("events").get(),
+    adminDb.collection("calls").get(),
+    adminDb.collection("votes").get(),
+    adminDb.collection("users").get(),
+    adminDb.collection("lineMessagingIds").get(),
+    adminDb.collection("eventAdjustAnswers").get(),
+    adminDb.collection("callAnswers").get(),
+    adminDb.collection("voteAnswers").get(),
+  ]);
+
+  const allUserIds = usersSnap.docs.map(d => d.id);
+  const userNameMap: Record<string, string> = {};
+  usersSnap.docs.forEach(d => {
+    userNameMap[d.id] = d.data().displayName || "メンバー";
+  });
+
+  const lineUidMap: Record<string, string> = {};
+  lineMsgSnap.docs.forEach(d => {
+    const lineUid = d.data()?.lineUid;
+    if (typeof lineUid === "string" && lineUid) {
+      lineUidMap[d.id] = lineUid;
+    }
+  });
+
+  // 回答済みマップ構築: targetId -> Set<uid>
+  const buildAnsweredMap = (
+    snap: FirebaseFirestore.QuerySnapshot,
+    targetIdField?: string
+  ): Record<string, Set<string>> => {
+    const map: Record<string, Set<string>> = {};
+    snap.docs.forEach(doc => {
+      const data = doc.data();
+      const parts = doc.id.split("_");
+      const targetId = (targetIdField && typeof data[targetIdField] === "string" && data[targetIdField]) || parts[0];
+      const uid = (typeof data.uid === "string" && data.uid) || parts[1];
+      if (!targetId || !uid) return;
+      if (!map[targetId]) map[targetId] = new Set<string>();
+      map[targetId].add(uid);
+    });
+    return map;
+  };
+
+  const answeredAdjustMap = buildAnsweredMap(adjustAnswersSnap, "eventId");
+  const answeredCallMap = buildAnsweredMap(callAnswersSnap);
+  const answeredVoteMap = buildAnsweredMap(voteAnswersSnap, "voteId");
+
+  type RemindEntry = {
+    kind: AcceptanceReminderKind;
+    sourceCollection: "events" | "calls" | "votes";
+    notificationType: "event" | "call" | "vote";
+    id: string;
+    title: string;
+    acceptStartDate: string;
+    acceptEndDate: string;
+    answeredSet: Set<string>;
+  };
+
+  const candidates: RemindEntry[] = [];
+
+  eventsSnap.docs.forEach(doc => {
+    const d = doc.data();
+    if (d.attendanceType !== "schedule") return;
+    if (d.isAcceptingResponses === false) return;
+    candidates.push({
+      kind: "event_adjust",
+      sourceCollection: "events",
+      notificationType: "event",
+      id: doc.id,
+      title: d.title || "日程調整",
+      acceptStartDate: d.acceptStartDate || "",
+      acceptEndDate: d.acceptEndDate || "",
+      answeredSet: answeredAdjustMap[doc.id] || new Set<string>(),
+    });
+  });
+
+  callsSnap.docs.forEach(doc => {
+    const d = doc.data();
+    if (d.isAcceptingResponses === false) return;
+    candidates.push({
+      kind: "call",
+      sourceCollection: "calls",
+      notificationType: "call",
+      id: doc.id,
+      title: d.title || "曲募集",
+      acceptStartDate: d.acceptStartDate || "",
+      acceptEndDate: d.acceptEndDate || "",
+      answeredSet: answeredCallMap[doc.id] || new Set<string>(),
+    });
+  });
+
+  votesSnap.docs.forEach(doc => {
+    const d = doc.data();
+    if (d.isAcceptingResponses === false) return;
+    candidates.push({
+      kind: "vote",
+      sourceCollection: "votes",
+      notificationType: "vote",
+      id: doc.id,
+      title: d.name || "曲投票",
+      acceptStartDate: d.acceptStartDate || "",
+      acceptEndDate: d.acceptEndDate || "",
+      answeredSet: answeredVoteMap[doc.id] || new Set<string>(),
+    });
+  });
+
+  let sentCount = 0;
+
+  for (const entry of candidates) {
+    const phase = getAcceptanceReminderPhase(
+      entry.acceptStartDate,
+      entry.acceptEndDate,
+      todayStr,
+      isForce
+    );
+    if (!phase) continue;
+
+    const unansweredUids = findUnansweredUserIds(allUserIds, entry.answeredSet);
+    if (unansweredUids.length === 0) {
+      log(`[未回答リマインド] 全員回答済みのためスキップ: ${entry.sourceCollection}/${entry.id} (${entry.title})`);
+      continue;
+    }
+
+    const url = buildAcceptanceTargetUrl(entry.kind, entry.id, BASE_URL);
+    const message = buildAcceptanceReminderMessage({
+      kind: entry.kind,
+      phase,
+      title: entry.title,
+      acceptStartDate: entry.acceptStartDate,
+      acceptEndDate: entry.acceptEndDate,
+      url,
+    });
+    const phaseLabel = phase === "end" ? "受付終了リマインド" : "受付開始お知らせ";
+
+    for (const uid of unansweredUids) {
+      const lineUid = lineUidMap[uid];
+      if (!lineUid) continue;
+
+      const messageId = await sendLinePushMessage(
+        lineUid,
+        [{ type: "text", text: message }],
+        {
+          sourceCollection: entry.sourceCollection,
+          sourceDocId: entry.id,
+          title: `${entry.title} ${phaseLabel}`,
+          notificationType: entry.notificationType,
+          recipientUid: uid,
+          recipientName: userNameMap[uid] || "メンバー",
+        }
+      );
+
+      if (messageId) {
+        sentCount++;
+        log(`[未回答リマインド] 送信完了: ${entry.title} (${phaseLabel}) -> ${userNameMap[uid] || uid}`);
+      }
+    }
   }
 
   return sentCount;

@@ -195,12 +195,12 @@ export default function Header() {
             {menuLink("/accounting", "バランス会計", "fa-solid fa-scale-balanced")}
             {menuLink("/travel-subsidy", "旅費補助額", "fa-solid fa-train-subway")}
             {userData?.isSystemAdmin && menuLink("/expense-review", "経費審査", "fa-solid fa-clipboard-check")}
-            {menuLink("/notice", "通知設定", "fa-solid fa-bell")}
             {menuLink("/line-logs", "LINE送信履歴", "fa-solid fa-paper-plane")}
             {menuLink("/media", "メディア", "fa-solid fa-photo-film")}
             {menuLink("/blue-note", "今日の一曲", "fa-solid fa-record-vinyl")}
             {menuLink("/user", "ユーザ", "fa-solid fa-users")}
             {(userData?.isSystemAdmin || userData?.isMasterAdmin) && menuLink("/master", "マスタ管理", "fa-solid fa-sliders")}
+            {userData?.isSystemAdmin && menuLink("/app-settings", "アプリ設定", "fa-solid fa-gear")}
           </div>
         </div>
       </header>

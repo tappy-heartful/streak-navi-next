@@ -112,7 +112,8 @@ export function EventListClient({ events, prefNamesMap = {}, munNamesMap = {} }:
     const hasAttended = myAttendanceAnswers[e.id];
     const hasAdjusted = myAdjustAnswers[e.id] && Object.keys(myAdjustAnswers[e.id]).length > 0;
 
-    const inTerm = isInTerm(e.acceptStartDate, e.acceptEndDate);
+    // 出欠確認は受付期間を廃止し、過去イベントでなければ常に受付中とする（日程調整のみ受付期間を判定）
+    const inTerm = isSchedule ? isInTerm(e.acceptStartDate, e.acceptEndDate) : true;
     const isPast = type === "closed";
 
     // 1. 回答データの選定（第一優先はメイン種別、第二優先はサブ種別）
@@ -248,14 +249,13 @@ export function EventListClient({ events, prefNamesMap = {}, munNamesMap = {} }:
               <tr>
                 <th>イベント名</th>
                 <th>回答</th>
-                <th>出欠受付期間</th>
                 <th>都道府県<br />市区町村</th>
                 <th>場所</th>
               </tr>
             </thead>
             <tbody>
               {futureList.length === 0 ? (
-                <tr><td colSpan={5} className="empty-text">該当のイベントはありません🍀</td></tr>
+                <tr><td colSpan={4} className="empty-text">該当のイベントはありません🍀</td></tr>
               ) : (
                 futureList.map(e => (
                   <tr key={e.id}>
@@ -270,7 +270,6 @@ export function EventListClient({ events, prefNamesMap = {}, munNamesMap = {} }:
                       <Link prefetch={false} href={`/event/confirm?eventId=${e.id}`}>{e.title}</Link>
                     </td>
                     <td>{renderStatusCell(e, "future")}</td>
-                    <td className="text-small">{renderTermDisplay(e)}</td>
                     <td className="text-small">
                       {e.prefectureId ? (prefNamesMap[e.prefectureId] || "不明") : "-"}<br />
                       {e.municipalityId ? (munNamesMap[e.municipalityId] || "不明") : "-"}
@@ -305,7 +304,6 @@ export function EventListClient({ events, prefNamesMap = {}, munNamesMap = {} }:
                 <tr>
                   <th>イベント名</th>
                   <th>状況</th>
-                  <th>出欠受付期間</th>
                   <th>都道府県<br />市区町村</th>
                   <th>場所</th>
                 </tr>
@@ -324,7 +322,6 @@ export function EventListClient({ events, prefNamesMap = {}, munNamesMap = {} }:
                       <Link prefetch={false} href={`/event/confirm?eventId=${e.id}`}>{e.title}</Link>
                     </td>
                     <td>{renderStatusCell(e, "closed")}</td>
-                    <td className="text-small">{renderTermDisplay(e)}</td>
                     <td className="text-small">
                       {e.prefectureId ? (prefNamesMap[e.prefectureId] || "不明") : "-"}<br />
                       {e.municipalityId ? (munNamesMap[e.municipalityId] || "不明") : "-"}

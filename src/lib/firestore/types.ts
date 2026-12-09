@@ -339,8 +339,8 @@ export interface Event {
   attendanceType: "schedule" | "attendance";
   date?: string;              // "yyyy.MM.dd" (出欠タイプ)
   candidateDates?: string[];  // "yyyy.MM.dd"[] (日程調整タイプ)
-  acceptStartDate: string;
-  acceptEndDate: string;
+  acceptStartDate?: string;   // "yyyy.MM.dd" (日程調整タイプのみ使用)
+  acceptEndDate?: string;     // "yyyy.MM.dd" (日程調整タイプのみ使用)
   placeName?: string;
   prefectureId?: string;
   municipalityId?: string;
@@ -498,11 +498,14 @@ export interface Notice {
   updatedAt?: number;
 }
 
-export interface NoticeBaseNotification {
-  days: number;
-  beforeAfter: "before" | "after";
-  interval?: number;
-  message: string;
+// ===== アプリ設定 (AppSettings) =====
+
+export type DayOfWeek = 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0:日, 1:月, 2:火, 3:水, 4:木, 5:金, 6:土
+
+export interface AppSettings {
+  weeklyLineDayOfWeek: DayOfWeek;
+  updatedAt?: number;
+  updatedBy?: string;
 }
 
 // ===== 旅費補助額 (TravelSubsidy) =====

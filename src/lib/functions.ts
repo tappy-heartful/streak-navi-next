@@ -383,7 +383,7 @@ export function parseDate(dateString: string): Date | null {
 /**
  * 期間内チェック（常にJST基準）
  */
-export function isInTerm(startDateStr: string, endDateStr: string): boolean {
+export function isInTerm(startDateStr?: string, endDateStr?: string): boolean {
   const now = Date.now();
   
   const parseJST = (dateStr: string, timeStr: string): number => {

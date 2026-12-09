@@ -4,93 +4,56 @@ import { Announcement, BlueNote, Media, Score, Issue, Board, Recording } from "@
 import { getRecordingsServer } from "@/src/features/recording/api/recording-server-actions";
 import { toPlainObject } from "@/src/lib/firestore/utils";
 import { unstable_cache } from "next/cache";
+import {
+  AnnouncementSourceData,
+  buildHomeAnnouncements,
+} from "@/src/features/home/lib/announcement-builder";
+
+function buildAnnouncementSourceFromSnaps(
+  eventsSnap: FirebaseFirestore.QuerySnapshot,
+  votesSnap: FirebaseFirestore.QuerySnapshot,
+  callsSnap: FirebaseFirestore.QuerySnapshot
+): AnnouncementSourceData {
+  return {
+    events: eventsSnap.docs.map(eDoc => {
+      const d = eDoc.data();
+      return {
+        id: eDoc.id,
+        title: d.title || "",
+        date: d.date || "",
+        attendanceType: d.attendanceType === "schedule" ? "schedule" : "attendance",
+        acceptStartDate: d.acceptStartDate || "",
+        acceptEndDate: d.acceptEndDate || "",
+        allowAssign: Boolean(d.allowAssign),
+      };
+    }),
+    votes: votesSnap.docs.map(vDoc => {
+      const d = vDoc.data();
+      return {
+        id: vDoc.id,
+        name: d.name || "",
+        acceptStartDate: d.acceptStartDate || "",
+        acceptEndDate: d.acceptEndDate || "",
+      };
+    }),
+    calls: callsSnap.docs.map(cDoc => {
+      const d = cDoc.data();
+      return {
+        id: cDoc.id,
+        title: d.title || "",
+        acceptStartDate: d.acceptStartDate || "",
+        acceptEndDate: d.acceptEndDate || "",
+      };
+    }),
+  };
+}
 
 function buildAnnouncementsFromSnaps(
   eventsSnap: FirebaseFirestore.QuerySnapshot,
   votesSnap: FirebaseFirestore.QuerySnapshot,
   callsSnap: FirebaseFirestore.QuerySnapshot
 ): Announcement[] {
-  const items: Announcement[] = [];
-  const todayStr = utils.format(new Date(), "yyyy.MM.dd");
-
-  const checkTerm = (snap: FirebaseFirestore.QuerySnapshot, msg: string, labelKey: string, linkBase: string) => {
-    let headerAdded = false;
-    snap.forEach((doc) => {
-      const d = doc.data();
-      if (utils.isInTerm(d.acceptStartDate, d.acceptEndDate)) {
-        if (!headerAdded) { items.push({ type: "pending", message: msg }); headerAdded = true; }
-        items.push({ type: "item", label: d[labelKey], link: `${linkBase}${doc.id}` });
-      }
-    });
-  };
-
-  // 曲投票・候補曲
-  checkTerm(votesSnap, "曲投票、受付中です！", "name", "/vote/confirm?voteId=");
-  checkTerm(callsSnap, "候補曲、募集中です！", "title", "/call/confirm?callId=");
-
-  // イベント関連のロジック
-  const eventList = eventsSnap.docs.map(eDoc => {
-    const d = eDoc.data();
-    const isInAcceptTerm = utils.isInTerm(d.acceptStartDate, d.acceptEndDate);
-
-    const todayJstStr = utils.format(new Date(), "yyyy-MM-dd");
-    const todayMidnight = new Date(`${todayJstStr}T00:00:00+09:00`).getTime();
-    const eventJstStr = d.date ? d.date.replace(/\./g, "-") : "";
-    const eventMidnight = eventJstStr ? new Date(`${eventJstStr}T00:00:00+09:00`).getTime() : 0;
-    const diffDays = eventMidnight ? Math.round((eventMidnight - todayMidnight) / 86400000) : 0;
-
-    return {
-      id: eDoc.id,
-      title: d.title || "",
-      date: d.date || "",
-      attendanceType: d.attendanceType || "attendance",
-      allowAssign: !!d.allowAssign,
-      diffDays,
-      isInAcceptTerm
-    };
-  });
-
-  // 1. 日程調整
-  const activeSchedules = eventList.filter(e => e.attendanceType === "schedule" && e.isInAcceptTerm);
-  if (activeSchedules.length) {
-    items.push({ type: "pending", message: "日程調整、受付中です！" });
-    activeSchedules.forEach(e => items.push({ type: "item", label: `🗓️ ${e.title}`, link: `/event/confirm?eventId=${e.id}` }));
-  }
-
-  // 2. 直近のイベント
-  const upcomingAttendance = eventList
-    .filter(e => e.attendanceType === "attendance" && e.date >= todayStr)
-    .sort((a, b) => a.date.localeCompare(b.date));
-
-  const target = upcomingAttendance[0];
-  if (target) {
-    const isAccepting = target.isInAcceptTerm;
-    const header = isAccepting 
-      ? `イベントまであと${target.diffDays}日です！\n出欠確認、受付中です！`
-      : (target.diffDays === 0 ? "今日はイベント当日です！" : `次のイベントまで、あと${target.diffDays}日！`);
-    items.push({ type: "pending", message: header }, { type: "item", label: `📅${target.date} ${target.title}`, link: `/event/confirm?eventId=${target.id}` });
-  }
-
-  // 3. 譜割り
-  const assignPending = upcomingAttendance.filter(e => e.allowAssign);
-  if (assignPending.length) {
-    items.push({ type: "pending", message: "譜割り、受付中です！" });
-    assignPending.forEach(e => items.push({ type: "item", label: `🎵${e.date} ${e.title}`, link: `/assign/confirm?eventId=${e.id}` }));
-  }
-
-  // 4. 未来のすべてのイベント（他のお知らせと同様の形式でお知らせの最後に表示）
-  if (upcomingAttendance.length > 0) {
-    items.push({ type: "pending", message: "今後のイベント予定" });
-    upcomingAttendance.forEach(e => {
-      items.push({
-        type: "item",
-        label: `📅${e.date} ${e.title}`,
-        link: `/event/confirm?eventId=${e.id}`
-      });
-    });
-  }
-
-  return (items.length ? items : [{ type: "empty", message: "お知らせはありません🍀" }]) as Announcement[];
+  return buildHomeAnnouncements(buildAnnouncementSourceFromSnaps(eventsSnap, votesSnap, callsSnap));
 }
 
 /**

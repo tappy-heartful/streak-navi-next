@@ -91,7 +91,8 @@ export function EventConfirmClient({ eventId, data }: Props) {
 
   const isSchedule = event.attendanceType === "schedule";
   const isPast = isEventPast(event);
-  const inTerm = isInTerm(event.acceptStartDate, event.acceptEndDate);
+  // 出欠確認は受付期間を廃止し、過去イベントでなければ常に受付中とする（日程調整のみ受付期間を判定）
+  const inTerm = isSchedule ? isInTerm(event.acceptStartDate, event.acceptEndDate) : true;
   const isActive = !isPast && inTerm;
 
   const myAnswerExists = answers.some(a => a.uid === uid);
@@ -486,12 +487,14 @@ export function EventConfirmClient({ eventId, data }: Props) {
           </div>
         </div>
 
-        {/* 受付期間 */}
-        <DisplayField label={isSchedule ? "日程調整受付期間" : "出欠受付期間"}>
-          {event.acceptStartDate || event.acceptEndDate
-            ? `${getDayOfWeek(event.acceptStartDate)} ～ ${getDayOfWeek(event.acceptEndDate)}`
-            : "未設定"}
-        </DisplayField>
+        {/* 受付期間（日程調整のみ） */}
+        {isSchedule && (
+          <DisplayField label="日程調整受付期間">
+            {event.acceptStartDate || event.acceptEndDate
+              ? `${getDayOfWeek(event.acceptStartDate || "")} ～ ${getDayOfWeek(event.acceptEndDate || "")}`
+              : "未設定"}
+          </DisplayField>
+        )}
 
         {/* タイトル */}
         <DisplayField label="タイトル">{event.title}</DisplayField>
