@@ -10,7 +10,8 @@
  * セキュアに呼び出して自動運用を行います。
  * 
  * 【処理内容】
- * 1. 日次定期通知 (runDailyNotifications / 通知タイミングはすべてアプリ設定画面 configs/appSettings で管理):
+ * 1. 日次定期通知 (runDailyNotifications / 通知タイミング・ON/OFFはすべてアプリ設定画面 configs/appSettings で管理):
+ *    - 週次 全体LINEお知らせ（ON/OFF・指定曜日設定、デフォルト土曜、ホーム画面お知らせと共通処理）
  *    - 会計シーズン終了後の全体清算案内 (全体LINE)
  *    - イベント後の経費申請・旅費補助案内 (全体LINE)
  *    - イベント出欠確認リマインド (個別LINE・カード回答・未回答者のみ)

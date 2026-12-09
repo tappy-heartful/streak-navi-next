@@ -1,4 +1,4 @@
-import { AppSettings } from "@/src/lib/firestore/types";
+import { AppSettings, DayOfWeek } from "@/src/lib/firestore/types";
 
 export const MIN_REMIND_DAYS = 0;
 export const MAX_REMIND_DAYS = 60;
@@ -7,12 +7,27 @@ export const MAX_INTERVAL_DAYS = 30;
 export const MIN_MONTH_DAY = 1;
 export const MAX_MONTH_DAY = 28;
 
+export const DEFAULT_WEEKLY_GROUP_NOTICE_ENABLED = true;
+export const DEFAULT_WEEKLY_GROUP_NOTICE_DAY: DayOfWeek = 6; // デフォルト: 土曜日
+
+export const DAY_OF_WEEK_OPTIONS: { value: DayOfWeek; shortLabel: string; fullLabel: string }[] = [
+  { value: 0, shortLabel: "日", fullLabel: "日曜日" },
+  { value: 1, shortLabel: "月", fullLabel: "月曜日" },
+  { value: 2, shortLabel: "火", fullLabel: "火曜日" },
+  { value: 3, shortLabel: "水", fullLabel: "水曜日" },
+  { value: 4, shortLabel: "木", fullLabel: "木曜日" },
+  { value: 5, shortLabel: "金", fullLabel: "金曜日" },
+  { value: 6, shortLabel: "土", fullLabel: "土曜日" },
+];
+
 export const DEFAULT_ATTENDANCE_REMIND_DAYS: number[] = [7];
 export const DEFAULT_ACCEPTANCE_START_REMIND_DAYS: number[] = [0];
 export const DEFAULT_ACCEPTANCE_END_REMIND_DAYS: number[] = [0];
 export const DEFAULT_TODO_REMIND_DAYS: number[] = [7, 3, 0];
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
+  weeklyGroupNoticeEnabled: DEFAULT_WEEKLY_GROUP_NOTICE_ENABLED,
+  weeklyGroupNoticeDayOfWeek: DEFAULT_WEEKLY_GROUP_NOTICE_DAY,
   attendanceRemindDaysBefore: [...DEFAULT_ATTENDANCE_REMIND_DAYS],
   acceptanceStartRemindDaysBefore: [...DEFAULT_ACCEPTANCE_START_REMIND_DAYS],
   acceptanceEndRemindDaysBefore: [...DEFAULT_ACCEPTANCE_END_REMIND_DAYS],
@@ -28,6 +43,18 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
 export const PRESET_ATTENDANCE_DAYS: number[] = [14, 7, 3, 1, 0];
 export const PRESET_ACCEPTANCE_DAYS: number[] = [3, 1, 0];
 export const PRESET_TODO_DAYS: number[] = [14, 7, 3, 1, 0];
+
+export function normalizeDayOfWeek(value: unknown, fallback: DayOfWeek = DEFAULT_WEEKLY_GROUP_NOTICE_DAY): DayOfWeek {
+  const num = Number(value);
+  if (Number.isInteger(num) && num >= 0 && num <= 6) {
+    return num as DayOfWeek;
+  }
+  return fallback;
+}
+
+export function getDayOfWeekLabel(day: DayOfWeek): string {
+  return DAY_OF_WEEK_OPTIONS.find(opt => opt.value === day)?.fullLabel ?? "土曜日";
+}
 
 /**
  * 開催日/期限日/受付日前の通知日数配列を正規化する（0〜60の整数、重複除去、降順ソート）
@@ -78,7 +105,19 @@ export function normalizeIntInRange(
  */
 export function normalizeAppSettings(raw: Record<string, unknown> | undefined | null): AppSettings {
   const data = raw || {};
+  const legacyDay = data.weeklyLineDayOfWeek;
+  const resolvedDay =
+    data.weeklyGroupNoticeDayOfWeek !== undefined ? data.weeklyGroupNoticeDayOfWeek : legacyDay;
+
   return {
+    weeklyGroupNoticeEnabled:
+      typeof data.weeklyGroupNoticeEnabled === "boolean"
+        ? data.weeklyGroupNoticeEnabled
+        : DEFAULT_APP_SETTINGS.weeklyGroupNoticeEnabled,
+    weeklyGroupNoticeDayOfWeek: normalizeDayOfWeek(
+      resolvedDay,
+      DEFAULT_APP_SETTINGS.weeklyGroupNoticeDayOfWeek
+    ),
     attendanceRemindDaysBefore: normalizeDaysArray(
       data.attendanceRemindDaysBefore,
       DEFAULT_APP_SETTINGS.attendanceRemindDaysBefore

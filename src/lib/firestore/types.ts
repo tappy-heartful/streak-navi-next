@@ -500,7 +500,13 @@ export interface Notice {
 
 // ===== アプリ設定 (AppSettings) =====
 
+export type DayOfWeek = 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0:日, 1:月, 2:火, 3:水, 4:木, 5:金, 6:土
+
 export interface AppSettings {
+  /** 全体LINE：週1回のお知らせ（ホーム画面共通）を送信するか（デフォルト true） */
+  weeklyGroupNoticeEnabled: boolean;
+  /** 全体LINE：週1回のお知らせを送信する曜日（0:日〜6:土、デフォルト 6=土曜日） */
+  weeklyGroupNoticeDayOfWeek: DayOfWeek;
   /** イベント出欠確認（カード回答）を個人LINEで未回答者へ送るタイミング（開催日のN日前・複数可、0=当日） */
   attendanceRemindDaysBefore: number[];
   /** 日程調整・曲募集・曲投票の受付開始案内を個人LINEで未回答者へ送るタイミング（開始日のN日前・複数可、0=開始当日） */

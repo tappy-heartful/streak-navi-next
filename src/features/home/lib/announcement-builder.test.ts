@@ -106,6 +106,16 @@ describe("announcement-builder（ホームお知らせ＆週次全体LINE共通�
     expect(weekly?.message).toContain(nextHeader!.message!);
     expect(weekly?.message).toContain(nextItem!.label!);
     expect(weekly?.message).toContain("https://streak-navi.vercel.app/event/confirm?eventId=ev_next");
+    // ホームのお知らせの他セクション（投票・曲募集・日程調整・譜割り・今後の予定）も共通収録される
+    expect(weekly?.message).toContain("曲投票、受付中です！");
+    expect(weekly?.message).toContain("春ライブ選曲投票");
+    expect(weekly?.message).toContain("候補曲、募集中です！");
+    expect(weekly?.message).toContain("夏ライブ曲募集");
+    expect(weekly?.message).toContain("日程調整、受付中です！");
+    expect(weekly?.message).toContain("1月合宿 日程調整");
+    expect(weekly?.message).toContain("譜割り、受付中です！");
+    expect(weekly?.message).toContain("今後のイベント予定");
+    expect(weekly?.message).toContain("新年会ライブ");
   });
 
   it("イベント当日は「今日はイベント当日です！」になり、今後のイベントが無い場合は週次通知nullを返す", () => {

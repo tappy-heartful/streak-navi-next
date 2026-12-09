@@ -5,7 +5,8 @@ import { calculateBalanceAccounting, getSeasonPeriod } from "@/src/features/acco
 import { getJSTDate, format } from "@/src/lib/functions";
 import { AccountingSeason, AccountingSeasonKey, AppSettings, User } from "@/src/lib/firestore/types";
 import { getAppSettingsServer } from "@/src/features/app-settings/api/app-settings-server-actions";
-import { formatRemindDayLabel } from "@/src/features/app-settings/lib/remind-days";
+import { formatRemindDayLabel, getDayOfWeekLabel } from "@/src/features/app-settings/lib/remind-days";
+import { buildWeeklyGroupLineNotification } from "@/src/features/home/lib/announcement-builder";
 import {
   AttendanceCardStatusOption,
   buildAttendanceFlexMessage,
@@ -56,6 +57,7 @@ export interface DailyCronResult {
   success: boolean;
   timestamp: string;
   isForce: boolean;
+  weeklyGroupNoticeSent: boolean;
   seasonNoticeSent: boolean;
   yesterdayEventNoticeCount: number;
   attendanceCardRemindCount: number;
@@ -86,6 +88,7 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
     log("⚠️ 警告: LINE_GROUP_ID または LINE_GROUP_ACCESS_TOKEN が未設定です。全体グループ宛て通知は送信されません。");
   }
 
+  let weeklyGroupNoticeSent = false;
   let seasonNoticeSent = false;
   let yesterdayEventNoticeCount = 0;
   let attendanceCardRemindCount = 0;
@@ -93,6 +96,14 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
   let todoNoticeCount = 0;
   let travelSubsidyNoticeCount = 0;
   let accountingRemindCount = 0;
+
+  // 0. 週次 全体LINEお知らせ（ホーム画面共通 / アプリ設定のON・OFF＆曜日に連動）
+  try {
+    log("--- 0. 週次 全体LINEお知らせ処理開始 ---");
+    weeklyGroupNoticeSent = await execWeeklyGroupAnnouncement(now, nowJst, appSettings, isForce, log);
+  } catch (err: any) {
+    log(`❌ execWeeklyGroupAnnouncement エラー: ${err.message}`);
+  }
 
   // 1. 会計シーズン終了後の全体清算案内 (全体LINE)
   try {
@@ -156,6 +167,7 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
     success: true,
     timestamp: new Date().toISOString(),
     isForce,
+    weeklyGroupNoticeSent,
     seasonNoticeSent,
     yesterdayEventNoticeCount,
     attendanceCardRemindCount,
@@ -165,6 +177,96 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
     accountingRemindCount,
     logs,
   };
+}
+
+/**
+ * 0. 週次 全体LINEお知らせ（ホーム画面のお知らせと共通処理・アプリ設定のON/OFFおよび曜日連動）
+ */
+async function execWeeklyGroupAnnouncement(
+  now: Date,
+  nowJst: Date,
+  appSettings: AppSettings,
+  isForce: boolean,
+  log: (m: string) => void
+): Promise<boolean> {
+  if (!isForce && !appSettings.weeklyGroupNoticeEnabled) {
+    log("[週次全体案内] アプリ設定で送信OFFになっているためスキップします。");
+    return false;
+  }
+
+  const targetDay = appSettings.weeklyGroupNoticeDayOfWeek;
+  const todayDay = nowJst.getUTCDay();
+  if (!isForce && todayDay !== targetDay) {
+    log(
+      `[週次全体案内] 本日は${getDayOfWeekLabel(todayDay as 0 | 1 | 2 | 3 | 4 | 5 | 6)}のためスキップします（設定曜日: ${getDayOfWeekLabel(targetDay)}）。`
+    );
+    return false;
+  }
+
+  const [eventsSnap, votesSnap, callsSnap] = await Promise.all([
+    adminDb.collection("events").get(),
+    adminDb.collection("votes").get(),
+    adminDb.collection("calls").get(),
+  ]);
+
+  const notification = buildWeeklyGroupLineNotification(
+    {
+      events: eventsSnap.docs.map(doc => {
+        const d = doc.data();
+        return {
+          id: doc.id,
+          title: d.title || "",
+          date: d.date || "",
+          attendanceType: d.attendanceType === "schedule" ? "schedule" : "attendance",
+          acceptStartDate: d.acceptStartDate || "",
+          acceptEndDate: d.acceptEndDate || "",
+          allowAssign: Boolean(d.allowAssign),
+        };
+      }),
+      votes: votesSnap.docs.map(doc => {
+        const d = doc.data();
+        return {
+          id: doc.id,
+          name: d.name || "",
+          acceptStartDate: d.acceptStartDate || "",
+          acceptEndDate: d.acceptEndDate || "",
+        };
+      }),
+      calls: callsSnap.docs.map(doc => {
+        const d = doc.data();
+        return {
+          id: doc.id,
+          title: d.title || "",
+          acceptStartDate: d.acceptStartDate || "",
+          acceptEndDate: d.acceptEndDate || "",
+        };
+      }),
+    },
+    BASE_URL,
+    now
+  );
+
+  if (!notification) {
+    log("[週次全体案内] お知らせ対象がないためスキップします。");
+    return false;
+  }
+
+  const messageId = await sendLineGroupMessage(
+    [{ type: "text", text: notification.message }],
+    {
+      sourceCollection: "events",
+      sourceDocId: notification.eventId,
+      title: notification.title,
+      notificationType: "event",
+    }
+  );
+
+  if (messageId) {
+    log(`[週次全体案内] 送信完了: ${notification.title}`);
+    return true;
+  }
+  log(`⚠️ [週次全体案内] 送信失敗またはスキップ: ${notification.title} - LINE_GROUP_ID やトークンをご確認ください`);
+  return false;
 }
 
 /**

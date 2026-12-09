@@ -16,6 +16,8 @@ export async function saveAppSettings(
   await setDoc(
     doc(db, "configs", "appSettings"),
     {
+      weeklyGroupNoticeEnabled: normalized.weeklyGroupNoticeEnabled,
+      weeklyGroupNoticeDayOfWeek: normalized.weeklyGroupNoticeDayOfWeek,
       attendanceRemindDaysBefore: normalized.attendanceRemindDaysBefore,
       acceptanceStartRemindDaysBefore: normalized.acceptanceStartRemindDaysBefore,
       acceptanceEndRemindDaysBefore: normalized.acceptanceEndRemindDaysBefore,

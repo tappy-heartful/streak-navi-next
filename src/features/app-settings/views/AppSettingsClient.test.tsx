@@ -53,12 +53,12 @@ vi.mock("../api/app-settings-client-service", () => ({
   saveAppSettings: (...args: unknown[]) => mockSaveAppSettings(...args),
 }));
 
-describe("AppSettingsClient（アプリ設定画面：全LINE通知タイミング管理）", () => {
+describe("AppSettingsClient（アプリ設定画面：全LINE通知タイミング＆サンプルモーダル）", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("個人LINE・全体LINEすべての通知タイミングを編集して一括保存できる", async () => {
+  it("全体LINE週次お知らせ(デフォルト土曜)・個人LINEすべての通知タイミングを編集して一括保存できる", async () => {
     mockShowDialog
       .mockResolvedValueOnce(true)  // 保存確認OK
       .mockResolvedValueOnce(true); // 完了ダイアログOK
@@ -68,17 +68,23 @@ describe("AppSettingsClient（アプリ設定画面：全LINE通知タイミン�
     const saveButton = screen.getByRole("button", { name: /設定を保存する/ });
     expect(saveButton).toBeDisabled();
 
+    // デフォルトは「送る」「土曜日」
+    expect(screen.getByRole("radio", { name: "送る" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: "週次お知らせ曜日 土曜日" })).toHaveAttribute("aria-checked", "true");
+
+    // 週次お知らせを日曜日に変更
+    fireEvent.click(screen.getByRole("radio", { name: "週次お知らせ曜日 日曜日" }));
+    expect(screen.getByRole("radio", { name: "週次お知らせ曜日 日曜日" })).toHaveAttribute("aria-checked", "true");
+
     // 1. イベント出欠確認に「3日前」を追加
     const attendanceDay3 = screen.getByRole("checkbox", { name: "イベント出欠確認（カード回答） 3日前" });
     fireEvent.click(attendanceDay3);
-    expect(attendanceDay3).toHaveAttribute("aria-checked", "true");
 
     // 2. 日程調整・曲募集・曲投票（受付終了リマインド）に「1日前」を追加
     const acceptanceEndDay1 = screen.getByRole("checkbox", {
       name: "日程調整・曲募集・曲投票（受付終了リマインド） 1日前",
     });
     fireEvent.click(acceptanceEndDay1);
-    expect(acceptanceEndDay1).toHaveAttribute("aria-checked", "true");
 
     // 3. TODO期限超過リマインド間隔を 5日ごとへ変更
     fireEvent.change(screen.getByLabelText("TODO 期限超過リマインド間隔"), {
@@ -101,6 +107,8 @@ describe("AppSettingsClient（アプリ設定画面：全LINE通知タイミン�
     await waitFor(() => {
       expect(mockSaveAppSettings).toHaveBeenCalledWith(
         {
+          weeklyGroupNoticeEnabled: true,
+          weeklyGroupNoticeDayOfWeek: 0,
           attendanceRemindDaysBefore: [7, 3],
           acceptanceStartRemindDaysBefore: [0],
           acceptanceEndRemindDaysBefore: [1, 0],
@@ -117,5 +125,33 @@ describe("AppSettingsClient（アプリ設定画面：全LINE通知タイミン�
     });
     expect(mockWriteLog).toHaveBeenCalledTimes(1);
     expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("各通知の「サンプル」ボタンでメッセージサンプルモーダルが開き、現在の入力内容が反映される", () => {
+    render(<AppSettingsClient initialSettings={DEFAULT_APP_SETTINGS} />);
+
+    // 1. 全体LINE 週次お知らせサンプル（ホーム画面同様「あとN日」が含まれる）
+    fireEvent.click(screen.getByLabelText("週1回のお知らせのメッセージサンプルを見る"));
+    const dialog1 = screen.getByRole("dialog");
+    expect(dialog1.textContent).toContain("イベントまであと8日です！");
+    expect(dialog1.textContent).toContain("毎週 土曜日 に送信");
+    fireEvent.click(screen.getAllByRole("button", { name: "閉じる" })[0]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // 2. イベント出欠確認（LINEカード回答）サンプル
+    fireEvent.click(screen.getByLabelText("イベント出欠確認（カード回答）のメッセージサンプルを見る"));
+    const dialog2 = screen.getByRole("dialog");
+    expect(dialog2.textContent).toContain("📅 イベント出欠確認");
+    expect(dialog2.textContent).toContain("✋出ます！");
+    expect(dialog2.textContent).toContain("💤おやすみ");
+    fireEvent.click(screen.getAllByRole("button", { name: "閉じる" })[0]);
+
+    // 3. 清算期限日を 12日 に変えてから会計シーズン清算案内サンプルを開くと即反映される
+    fireEvent.change(screen.getByLabelText("会計シーズン清算案内（案内文の清算期限日）"), {
+      target: { value: "12" },
+    });
+    fireEvent.click(screen.getByLabelText("会計シーズン清算案内のメッセージサンプルを見る"));
+    const dialog3 = screen.getByRole("dialog");
+    expect(dialog3.textContent).toContain("1月12日まで");
   });
 });

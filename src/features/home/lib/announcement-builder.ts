@@ -193,8 +193,8 @@ export function buildHomeAnnouncements(
 }
 
 /**
- * 週1回の全体LINEお知らせ（次のイベント）を構築
- * ホーム画面のお知らせと同じ buildAnnouncementSummary を参照して差異を排除する
+ * 週1回の全体LINEお知らせを構築（ホーム画面のお知らせ内容と完全共通化）
+ * 受付中の曲投票・曲募集・日程調整、次のイベント（あとN日表示）、譜割り受付、今後のイベント予定をまとめて配信
  */
 export function buildWeeklyGroupLineNotification(
   source: AnnouncementSourceData,
@@ -202,20 +202,68 @@ export function buildWeeklyGroupLineNotification(
   baseDate: Date = new Date()
 ): WeeklyGroupLineNotification | null {
   const summary = buildAnnouncementSummary(source, baseDate);
-  if (!summary.nextEvent) return null;
-
-  const { event, headerMessage, itemLabel, path } = summary.nextEvent;
   const normalizedBaseUrl = baseUrl.replace(/\/+$/, "");
+  const sections: string[] = [];
+
+  if (summary.activeVotes.length > 0) {
+    const lines = summary.activeVotes.map(
+      v => `・${v.name}\n  ${normalizedBaseUrl}/vote/confirm?voteId=${v.id}`
+    );
+    sections.push(`🗳️ 曲投票、受付中です！\n${lines.join("\n")}`);
+  }
+
+  if (summary.activeCalls.length > 0) {
+    const lines = summary.activeCalls.map(
+      c => `・${c.title}\n  ${normalizedBaseUrl}/call/confirm?callId=${c.id}`
+    );
+    sections.push(`📢 候補曲、募集中です！\n${lines.join("\n")}`);
+  }
+
+  if (summary.activeSchedules.length > 0) {
+    const lines = summary.activeSchedules.map(
+      e => `・🗓️ ${e.title}\n  ${normalizedBaseUrl}/event/confirm?eventId=${e.id}`
+    );
+    sections.push(`🗓️ 日程調整、受付中です！\n${lines.join("\n")}`);
+  }
+
+  if (summary.nextEvent) {
+    const { headerMessage, itemLabel, path } = summary.nextEvent;
+    sections.push(
+      `⭐ ${headerMessage}\n${itemLabel}\n▼ 詳細・出欠回答はこちら\n${normalizedBaseUrl}${path}`
+    );
+  }
+
+  if (summary.assignPending.length > 0) {
+    const lines = summary.assignPending.map(
+      e => `・🎵${e.date} ${e.title}\n  ${normalizedBaseUrl}/assign/confirm?eventId=${e.id}`
+    );
+    sections.push(`🎵 譜割り、受付中です！\n${lines.join("\n")}`);
+  }
+
+  if (summary.upcomingAttendance.length > 0) {
+    const lines = summary.upcomingAttendance.map(e => `・📅${e.date} ${e.title}`);
+    sections.push(`📅 今後のイベント予定\n${lines.join("\n")}`);
+  }
+
+  if (sections.length === 0) {
+    return null;
+  }
+
   const message =
-    `お疲れ様です！Streak Navi コンシェルジュです🍀\n\n` +
-    `${headerMessage}\n\n` +
-    `${itemLabel}\n` +
-    `▼ 詳細・出欠回答はこちら\n` +
-    `${normalizedBaseUrl}${path}`;
+    `お疲れ様です！Streak Navi コンシェルジュです🍀\n` +
+    `今週のお知らせをお届けします！\n\n` +
+    `${sections.join("\n\nーーーーーーーーーーーーーー\n\n")}\n\n` +
+    `▼ Streak Navi ホームはこちら\n` +
+    `${normalizedBaseUrl}/home`;
+
+  const sourceEventId = summary.nextEvent?.event.id || summary.activeSchedules[0]?.id || "weekly";
+  const title = summary.nextEvent
+    ? `週次お知らせ（次: ${summary.nextEvent.event.title}）`
+    : "週次お知らせ";
 
   return {
-    eventId: event.id,
-    title: `${event.title} 週次案内`,
+    eventId: sourceEventId,
+    title,
     message,
   };
 }

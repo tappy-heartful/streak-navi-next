@@ -64,6 +64,20 @@
   gap: 6px;
 }
 
+.subSettingHeaderRight {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.inlineTitleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .subSettingTitle {
   font-size: 13px;
   font-weight: 700;
@@ -78,6 +92,132 @@
   background-color: #ecfdf5;
   color: #047857;
   border: 1px solid #a7f3d0;
+  white-space: nowrap;
+}
+
+.subSettingSummaryOff {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background-color: #f1f5f9;
+  color: #64748b;
+  border: 1px solid #cbd5e1;
+  white-space: nowrap;
+}
+
+.sampleBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background-color: #ffffff;
+  color: #0284c7;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.sampleBtn:hover {
+  border-color: #0284c7;
+  background-color: #f0f9ff;
+}
+
+.toggleRow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.toggleBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 16px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background-color: #ffffff;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.toggleBtnActive {
+  border-color: #16a34a;
+  background-color: #dcfce7;
+  color: #14532d;
+}
+
+.toggleBtnOff {
+  border-color: #64748b;
+  background-color: #e2e8f0;
+  color: #1e293b;
+}
+
+.dayGrid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.dayButton {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 4px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background-color: #ffffff;
+  color: #334155;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  min-width: 0;
+}
+
+.dayButton:hover {
+  border-color: #16a34a;
+  background-color: #f0fdf4;
+}
+
+.daySunday .dayShort {
+  color: #dc2626;
+}
+
+.daySaturday .dayShort {
+  color: #2563eb;
+}
+
+.dayButtonActive {
+  border-color: #16a34a;
+  background-color: #dcfce7;
+  color: #14532d;
+  box-shadow: 0 1px 3px rgba(22, 163, 74, 0.25);
+}
+
+.dayButtonActive .dayShort,
+.dayButtonActive .daySub {
+  color: #14532d;
+}
+
+.dayShort {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.daySub {
+  font-size: 10px;
+  color: #64748b;
+  white-space: nowrap;
 }
 
 .subSettingDesc {
@@ -316,9 +456,263 @@
   font-weight: 700;
 }
 
+/* メッセージサンプルモーダル */
+.modalOverlay {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(3px);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.modalContent {
+  background-color: #ffffff;
+  border-radius: 14px;
+  width: 100%;
+  max-width: 540px;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.22);
+}
+
+.modalHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 16px;
+  border-bottom: 1px solid #e2e8f0;
+  background-color: #f8fafc;
+}
+
+.modalTitleGroup {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.modalTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.modalCloseBtn {
+  border: none;
+  background: transparent;
+  font-size: 22px;
+  line-height: 1;
+  color: #64748b;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.modalCloseBtn:hover {
+  background-color: #e2e8f0;
+  color: #0f172a;
+}
+
+.modalTimingBar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  background-color: #f0f9ff;
+  border-bottom: 1px solid #bae6fd;
+  color: #0369a1;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.modalBody {
+  padding: 14px 16px;
+  overflow-y: auto;
+  flex: 1;
+  -webkit-overflow-scrolling: touch;
+}
+
+.lineChatBackdrop {
+  background-color: #7494c0;
+  border-radius: 12px;
+  padding: 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sampleBubbleBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sampleBubbleLabel {
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffffff;
+  background-color: rgba(15, 23, 42, 0.35);
+  padding: 2px 8px;
+  border-radius: 9999px;
+  align-self: flex-start;
+}
+
+.lineBubble {
+  background-color: #ffffff;
+  color: #1e293b;
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+}
+
+.flexCardPreview {
+  background-color: #ffffff;
+  border-radius: 14px;
+  overflow: hidden;
+  max-width: 300px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+.flexCardHeader {
+  background-color: #16a34a;
+  color: #ffffff;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.flexCardDays {
+  font-size: 11px;
+  color: #dcfce7;
+}
+
+.flexCardBody {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.flexCardTitle {
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.flexCardInfoRow {
+  display: flex;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.flexCardInfoKey {
+  color: #64748b;
+  width: 32px;
+  flex-shrink: 0;
+}
+
+.flexCardInfoVal {
+  color: #1e293b;
+  font-weight: 600;
+}
+
+.flexCardHint {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: #475569;
+  line-height: 1.5;
+}
+
+.flexCardFooter {
+  padding: 0 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.flexCardBtnPrimary {
+  background-color: #16a34a;
+  color: #ffffff;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+
+.flexCardBtnSecondary {
+  background-color: #e2e8f0;
+  color: #1e293b;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+
+.flexCardBtnLink {
+  border-top: 1px solid #e2e8f0;
+  padding-top: 8px;
+  margin-top: 2px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: #2563eb;
+}
+
+.modalFootnote {
+  margin: 10px 0 0;
+  font-size: 11px;
+  color: #64748b;
+  line-height: 1.5;
+}
+
+.modalFooter {
+  padding: 12px 16px;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  justify-content: flex-end;
+  background-color: #f8fafc;
+}
+
+.modalOkBtn {
+  background-color: #0284c7;
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  padding: 8px 20px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.modalOkBtn:hover {
+  background-color: #0369a1;
+}
+
 @media (max-width: 480px) {
   .card {
     padding: 14px 12px;
+  }
+
+  .dayGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .actions {

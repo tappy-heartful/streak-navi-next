@@ -16,6 +16,7 @@ interface RemindDaysFieldProps {
   presets: number[];
   value: number[];
   onChange: (next: number[]) => void;
+  onPreviewSample?: () => void;
 }
 
 export function RemindDaysField({
@@ -25,6 +26,7 @@ export function RemindDaysField({
   presets,
   value,
   onChange,
+  onPreviewSample,
 }: RemindDaysFieldProps) {
   const [customInput, setCustomInput] = useState("");
 
@@ -54,9 +56,21 @@ export function RemindDaysField({
     <div className={styles.subSettingBlock}>
       <div className={styles.subSettingHeader}>
         <span className={styles.subSettingTitle}>{title}</span>
-        <span className={styles.subSettingSummary}>
-          {value.length > 0 ? value.map(formatRemindDayLabel).join("・") : "未選択"}
-        </span>
+        <div className={styles.subSettingHeaderRight}>
+          <span className={styles.subSettingSummary}>
+            {value.length > 0 ? value.map(formatRemindDayLabel).join("・") : "未選択"}
+          </span>
+          {onPreviewSample && (
+            <button
+              type="button"
+              className={styles.sampleBtn}
+              onClick={onPreviewSample}
+              aria-label={`${title}のメッセージサンプルを見る`}
+            >
+              <i className="fa-regular fa-eye" aria-hidden="true" /> サンプル
+            </button>
+          )}
+        </div>
       </div>
       {description && <p className={styles.subSettingDesc}>{description}</p>}
 
