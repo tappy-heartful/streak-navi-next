@@ -3,7 +3,7 @@ import { adminDb } from "@/src/lib/firebase-admin";
 import { sendLinePushMessage, sendLineGroupMessage } from "@/src/lib/line";
 import { calculateBalanceAccounting, getSeasonPeriod } from "@/src/features/accounting/lib/accounting-calculator";
 import { getJSTDate, format } from "@/src/lib/functions";
-import { AccountingSeason, AccountingSeasonKey, User } from "@/src/lib/firestore/types";
+import { AccountingSeason, AccountingSeasonKey, AppSettings, User } from "@/src/lib/firestore/types";
 import { getAppSettingsServer } from "@/src/features/app-settings/api/app-settings-server-actions";
 import { formatRemindDayLabel } from "@/src/features/app-settings/lib/remind-days";
 import {
@@ -15,11 +15,10 @@ import {
   buildAcceptanceReminderMessage,
   buildAcceptanceTargetUrl,
   findUnansweredUserIds,
-  getAcceptanceReminderPhase,
+  getAcceptanceReminderMatch,
 } from "@/src/features/cron/lib/reminder-builder";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || "https://streak-navi.vercel.app";
-const REMIND_INTERVAL_DAYS = 7;
 
 // 旅費・スタジオ代 定数ID
 const TRAVEL_TYPE_ID = "fiUBTSW4SEGBfQlcisGh";
@@ -80,6 +79,7 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
     logs.push(msg);
   };
 
+  const appSettings = await getAppSettingsServer();
   log(`日次定期通知処理を開始します (基準日: ${todayStr}, isForce: ${isForce})`);
 
   if (!process.env.LINE_GROUP_ID || !process.env.LINE_GROUP_ACCESS_TOKEN) {
@@ -94,18 +94,18 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
   let travelSubsidyNoticeCount = 0;
   let accountingRemindCount = 0;
 
-  // 1. 会計シーズン終了翌日 (1/1, 4/1, 7/1, 10/1) の全体清算案内 (全体LINE)
+  // 1. 会計シーズン終了後の全体清算案内 (全体LINE)
   try {
     log("--- 1. 会計シーズン清算案内処理開始 ---");
-    seasonNoticeSent = await execSeasonSettlementNotice(nowJst, isForce, log);
+    seasonNoticeSent = await execSeasonSettlementNotice(nowJst, appSettings, isForce, log);
   } catch (err: any) {
     log(`❌ execSeasonSettlementNotice エラー: ${err.message}`);
   }
 
-  // 2. 昨日行われたイベントの経費申請・旅費補助案内 (全体LINE)
+  // 2. イベント後の経費申請・旅費補助案内 (全体LINE)
   try {
-    log("--- 2. 昨日イベントの経費・旅費補助案内処理開始 ---");
-    yesterdayEventNoticeCount = await execYesterdayEventNotice(todayStr, isForce, log);
+    log("--- 2. イベント後の経費・旅費補助案内処理開始 ---");
+    yesterdayEventNoticeCount = await execYesterdayEventNotice(todayStr, appSettings, isForce, log);
   } catch (err: any) {
     log(`❌ execYesterdayEventNotice エラー: ${err.message}`);
   }
@@ -113,15 +113,15 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
   // 3. イベント出欠確認リマインド (個別LINE・カード回答・未回答者のみ)
   try {
     log("--- 3. イベント出欠確認（カード回答）リマインド処理開始 ---");
-    attendanceCardRemindCount = await execAttendanceCardRemindNotification(todayStr, isForce, log);
+    attendanceCardRemindCount = await execAttendanceCardRemindNotification(todayStr, appSettings, isForce, log);
   } catch (err: any) {
     log(`❌ execAttendanceCardRemindNotification エラー: ${err.message}`);
   }
 
-  // 4. 日程調整・曲募集・曲投票の受付開始・終了日リマインド (個別LINE・未回答者のみ)
+  // 4. 日程調整・曲募集・曲投票の受付開始・終了リマインド (個別LINE・未回答者のみ)
   try {
     log("--- 4. 日程調整・曲募集・曲投票 受付開始/終了リマインド処理開始 ---");
-    acceptanceRemindCount = await execAcceptanceStartEndRemindNotification(todayStr, isForce, log);
+    acceptanceRemindCount = await execAcceptanceStartEndRemindNotification(todayStr, appSettings, isForce, log);
   } catch (err: any) {
     log(`❌ execAcceptanceStartEndRemindNotification エラー: ${err.message}`);
   }
@@ -129,7 +129,7 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
   // 5. TODO期限前・超過リマインド (個別LINE)
   try {
     log("--- 5. TODO期限リマインド処理開始 ---");
-    todoNoticeCount = await execTodoDeadlineNotification(todayStr, isForce, log);
+    todoNoticeCount = await execTodoDeadlineNotification(todayStr, appSettings, isForce, log);
   } catch (err: any) {
     log(`❌ execTodoDeadlineNotification エラー: ${err.message}`);
   }
@@ -137,7 +137,7 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
   // 6. 旅費補助未提出リマインド (個別LINE)
   try {
     log("--- 6. 旅費補助未提出リマインド処理開始 ---");
-    travelSubsidyNoticeCount = await execPendingTravelSubsidyNotification(todayStr, isForce, log);
+    travelSubsidyNoticeCount = await execPendingTravelSubsidyNotification(todayStr, appSettings, isForce, log);
   } catch (err: any) {
     log(`❌ execPendingTravelSubsidyNotification エラー: ${err.message}`);
   }
@@ -145,7 +145,7 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
   // 7. 会計精算未入金・受取証跡リマインド (個別LINE) ★共通計算ロジック使用
   try {
     log("--- 7. 会計精算リマインド処理開始 ---");
-    accountingRemindCount = await execAccountingRemindNotification(todayStr, isForce, log);
+    accountingRemindCount = await execAccountingRemindNotification(todayStr, appSettings, isForce, log);
   } catch (err: any) {
     log(`❌ execAccountingRemindNotification エラー: ${err.message}`);
   }
@@ -173,10 +173,10 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
  */
 async function execAttendanceCardRemindNotification(
   todayStr: string,
+  appSettings: AppSettings,
   isForce: boolean,
   log: (m: string) => void
 ): Promise<number> {
-  const appSettings = await getAppSettingsServer();
   const targetDaysSet = new Set(appSettings.attendanceRemindDaysBefore);
   log(
     `[出欠カードリマインド] 設定タイミング: ${appSettings.attendanceRemindDaysBefore.map(formatRemindDayLabel).join("・")}`
@@ -290,6 +290,7 @@ async function execAttendanceCardRemindNotification(
  */
 async function execAcceptanceStartEndRemindNotification(
   todayStr: string,
+  appSettings: AppSettings,
   isForce: boolean,
   log: (m: string) => void
 ): Promise<number> {
@@ -411,13 +412,15 @@ async function execAcceptanceStartEndRemindNotification(
   let sentCount = 0;
 
   for (const entry of candidates) {
-    const phase = getAcceptanceReminderPhase(
+    const match = getAcceptanceReminderMatch(
       entry.acceptStartDate,
       entry.acceptEndDate,
       todayStr,
+      appSettings.acceptanceStartRemindDaysBefore,
+      appSettings.acceptanceEndRemindDaysBefore,
       isForce
     );
-    if (!phase) continue;
+    if (!match) continue;
 
     const unansweredUids = findUnansweredUserIds(allUserIds, entry.answeredSet);
     if (unansweredUids.length === 0) {
@@ -428,13 +431,17 @@ async function execAcceptanceStartEndRemindNotification(
     const url = buildAcceptanceTargetUrl(entry.kind, entry.id, BASE_URL);
     const message = buildAcceptanceReminderMessage({
       kind: entry.kind,
-      phase,
+      phase: match.phase,
+      daysBefore: match.daysBefore,
       title: entry.title,
       acceptStartDate: entry.acceptStartDate,
       acceptEndDate: entry.acceptEndDate,
       url,
     });
-    const phaseLabel = phase === "end" ? "受付終了リマインド" : "受付開始お知らせ";
+    const phaseLabel =
+      match.phase === "end"
+        ? `受付終了リマインド(${formatRemindDayLabel(match.daysBefore)})`
+        : `受付開始お知らせ(${formatRemindDayLabel(match.daysBefore)})`;
 
     for (const uid of unansweredUids) {
       const lineUid = lineUidMap[uid];
@@ -466,34 +473,41 @@ async function execAcceptanceStartEndRemindNotification(
 /**
  * 2. 会計シーズン終了翌日 (1/1, 4/1, 7/1, 10/1) の全体清算案内 (全体LINE)
  */
-async function execSeasonSettlementNotice(nowJst: Date, isForce: boolean, log: (m: string) => void): Promise<boolean> {
+async function execSeasonSettlementNotice(
+  nowJst: Date,
+  appSettings: AppSettings,
+  isForce: boolean,
+  log: (m: string) => void
+): Promise<boolean> {
   const month = nowJst.getUTCMonth() + 1;
   const date = nowJst.getUTCDate();
   const currentYear = nowJst.getUTCFullYear();
+  const targetNoticeDay = appSettings.seasonSettlementNoticeDay;
+  const deadlineDay = appSettings.seasonSettlementDeadlineDay;
 
-  // 四半期初日 (1/1, 4/1, 7/1, 10/1) または isForce の場合に前シーズンの案内を送信
+  // 四半期初月 (1/4/7/10月) の指定日 または isForce の場合に前シーズンの案内を送信
   let targetYear = currentYear;
   let targetSeasonKey: AccountingSeasonKey = "winter";
   let targetSeasonName = "冬";
 
-  if (month === 1 && (date === 1 || isForce)) {
+  if (month === 1 && (date === targetNoticeDay || isForce)) {
     targetYear = currentYear - 1;
     targetSeasonKey = "autumn";
     targetSeasonName = "秋";
-  } else if (month === 4 && (date === 1 || isForce)) {
+  } else if (month === 4 && (date === targetNoticeDay || isForce)) {
     targetYear = currentYear;
     targetSeasonKey = "winter";
     targetSeasonName = "冬";
-  } else if (month === 7 && (date === 1 || isForce)) {
+  } else if (month === 7 && (date === targetNoticeDay || isForce)) {
     targetYear = currentYear;
     targetSeasonKey = "spring";
     targetSeasonName = "春";
-  } else if (month === 10 && (date === 1 || isForce)) {
+  } else if (month === 10 && (date === targetNoticeDay || isForce)) {
     targetYear = currentYear;
     targetSeasonKey = "summer";
     targetSeasonName = "夏";
   } else if (!isForce) {
-    log(`本日は ${month}/${date} のため、四半期初日清算案内の対象日ではありません。`);
+    log(`本日は ${month}/${date} のため、四半期清算案内の対象日（1/4/7/10月の${targetNoticeDay}日）ではありません。`);
     return false;
   }
 
@@ -519,7 +533,7 @@ async function execSeasonSettlementNotice(nowJst: Date, isForce: boolean, log: (
     `【バランス会計・${targetSeasonName}シーズン 清算のお願い】\n` +
     `前シーズン（${targetSeasonName}シーズン）の会計期間が終了しました！\n` +
     `参加メンバーの皆様は、以下のリンクより各自の精算額をご確認のうえ、清算手続きをお願いいたします。🙇‍♂️\n\n` +
-    `⚠️ 清算期限: ${month}月7日まで ⚠️\n\n` +
+    `⚠️ 清算期限: ${month}月${deadlineDay}日まで ⚠️\n\n` +
     `▼ バランス会計確認画面はこちら\n` +
     `${BASE_URL}/accounting/confirm?seasonId=${seasonId}\n\n` +
     `ーーーーーーーーーーーーーー\n` +
@@ -552,22 +566,28 @@ async function execSeasonSettlementNotice(nowJst: Date, isForce: boolean, log: (
 /**
  * 3. 昨日行われたイベントの経費申請・旅費補助案内 (全体LINE)
  */
-async function execYesterdayEventNotice(todayStr: string, isForce: boolean, log: (m: string) => void): Promise<number> {
-  const yesterdayStr = offsetDateString(todayStr, -1);
-  log(`[昨日イベント案内] 検索基準日(昨日): ${yesterdayStr}`);
+async function execYesterdayEventNotice(
+  todayStr: string,
+  appSettings: AppSettings,
+  isForce: boolean,
+  log: (m: string) => void
+): Promise<number> {
+  const daysAfter = appSettings.yesterdayEventNoticeDaysAfter;
+  const targetEventDateStr = offsetDateString(todayStr, -daysAfter);
+  log(`[イベント後案内] 検索基準日(${daysAfter}日前開催): ${targetEventDateStr}`);
 
   const eventsSnap = await adminDb.collection("events").get();
   const yesterdayEvents = eventsSnap.docs
     .map(d => ({ id: d.id, ...d.data() } as any))
-    .filter(e => isForce || e.date === yesterdayStr);
+    .filter(e => isForce || e.date === targetEventDateStr);
 
-  log(`[昨日イベント案内] 該当イベント候補: ${yesterdayEvents.length}件`);
+  log(`[イベント後案内] 該当イベント候補: ${yesterdayEvents.length}件`);
 
   let sentCount = 0;
   for (const event of yesterdayEvents) {
     const eventId = event.id;
     const eventTitle = event.title || "イベント";
-    const dateParts = (event.date || yesterdayStr).split(".");
+    const dateParts = (event.date || targetEventDateStr).split(".");
     const dateStr = `${Number(dateParts[1])}/${Number(dateParts[2])}`;
 
     let munLine = "";
@@ -629,7 +649,14 @@ async function execYesterdayEventNotice(todayStr: string, isForce: boolean, log:
 /**
  * 4. TODO期限前・超過リマインド (個別LINE)
  */
-async function execTodoDeadlineNotification(todayStr: string, isForce: boolean, log: (m: string) => void): Promise<number> {
+async function execTodoDeadlineNotification(
+  todayStr: string,
+  appSettings: AppSettings,
+  isForce: boolean,
+  log: (m: string) => void
+): Promise<number> {
+  const todoRemindDaysSet = new Set(appSettings.todoRemindDaysBefore);
+  const overdueInterval = appSettings.todoOverdueRemindIntervalDays;
   const issuesSnap = await adminDb.collection("issues").get();
   const activeTodos = issuesSnap.docs
     .map(d => ({ id: d.id, ...d.data() } as any))
@@ -659,17 +686,14 @@ async function execTodoDeadlineNotification(todayStr: string, isForce: boolean, 
 
     let remindType = "";
     let isOverdue = false;
+    const remainingDays = -elapsedDays;
 
-    if (elapsedDays === -7) {
-      remindType = "7日前";
-    } else if (elapsedDays === -3) {
-      remindType = "3日前";
-    } else if (elapsedDays === 0) {
-      remindType = "当日";
+    if (remainingDays >= 0 && todoRemindDaysSet.has(remainingDays)) {
+      remindType = remainingDays === 0 ? "当日" : `${remainingDays}日前`;
     } else if (elapsedDays === 1) {
       remindType = "期限切れ翌日";
       isOverdue = true;
-    } else if (elapsedDays > 1 && (elapsedDays - 1) % 7 === 0) {
+    } else if (elapsedDays > 1 && overdueInterval > 0 && (elapsedDays - 1) % overdueInterval === 0) {
       remindType = "期限切れ超過";
       isOverdue = true;
     } else if (isForce) {
@@ -699,9 +723,10 @@ async function execTodoDeadlineNotification(todayStr: string, isForce: boolean, 
         `${BASE_URL}/issue/confirm?issueId=${todo.id}\n\n` +
         `※本メッセージはTODOの期限日を基準に自動送信されています。`;
     } else {
+      const remainingLabel = remainingDays <= 0 ? "本日" : `${remainingDays}日後`;
       message = `お疲れ様です！Streak Navi コンシェルジュです🍀\n\n` +
         `【TODO期限前のリマインド】\n` +
-        `担当として設定されているTODOの期限が${remindType === "当日" ? "本日" : (remindType === "3日前" ? "3日後" : "7日後")}となりましたので、お知らせいたします。\n\n` +
+        `担当として設定されているTODOの期限が${remainingLabel}となりましたので、お知らせいたします。\n\n` +
         `■ タイトル: ${todo.title}\n` +
         `■ 期限日: ${todo.date} ${dateTypeStr}\n` +
         `■ 状態: ${getStatusName(todo.status)}\n\n` +
@@ -736,14 +761,20 @@ async function execTodoDeadlineNotification(todayStr: string, isForce: boolean, 
 /**
  * 5. 旅費補助未提出リマインド (個別LINE)
  */
-async function execPendingTravelSubsidyNotification(todayStr: string, isForce: boolean, log: (m: string) => void): Promise<number> {
+async function execPendingTravelSubsidyNotification(
+  todayStr: string,
+  appSettings: AppSettings,
+  isForce: boolean,
+  log: (m: string) => void
+): Promise<number> {
+  const intervalDays = appSettings.travelSubsidyRemindIntervalDays;
   const eventsSnap = await adminDb.collection("events").get();
   const pastEvents = eventsSnap.docs
     .map(d => ({ id: d.id, ...d.data() } as any))
     .filter(e => {
       if (!e.date) return false;
       const diffDays = diffDaysBetween(todayStr, e.date);
-      return isForce || (diffDays > 0 && diffDays % REMIND_INTERVAL_DAYS === 0);
+      return isForce || (diffDays > 0 && intervalDays > 0 && diffDays % intervalDays === 0);
     });
 
   if (pastEvents.length === 0) return 0;
@@ -845,7 +876,13 @@ async function execPendingTravelSubsidyNotification(todayStr: string, isForce: b
 /**
  * 6. 会計精算未入金・受取証跡リマインド (個別LINE) ★共通計算ロジック＋金額・送金担当者付き！
  */
-async function execAccountingRemindNotification(todayStr: string, isForce: boolean, log: (m: string) => void): Promise<number> {
+async function execAccountingRemindNotification(
+  todayStr: string,
+  appSettings: AppSettings,
+  isForce: boolean,
+  log: (m: string) => void
+): Promise<number> {
+  const intervalDays = appSettings.accountingRemindIntervalDays;
   const seasonsSnap = await adminDb.collection("accountingSeasons").get();
   if (seasonsSnap.empty) return 0;
 
@@ -865,8 +902,8 @@ async function execAccountingRemindNotification(todayStr: string, isForce: boole
 
     const diffDays = diffDaysBetween(todayStr, endDateStr);
 
-    // 終了日を過ぎており、7日ごとのサイクル または isForce
-    if (!isForce && (diffDays <= 0 || diffDays % REMIND_INTERVAL_DAYS !== 0)) {
+    // 終了日を過ぎており、アプリ設定のN日ごとのサイクル または isForce
+    if (!isForce && (diffDays <= 0 || intervalDays <= 0 || diffDays % intervalDays !== 0)) {
       continue;
     }
 

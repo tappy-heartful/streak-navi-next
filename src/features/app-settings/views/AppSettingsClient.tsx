@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppSettings } from "@/src/lib/firestore/types";
 import { useAuth } from "@/src/contexts/AuthContext";
@@ -8,19 +8,39 @@ import { useBreadcrumb } from "@/src/contexts/BreadcrumbContext";
 import { BaseLayout } from "@/src/components/Layout/BaseLayout";
 import { FormFooter } from "@/src/components/Form/FormFooter";
 import { showDialog, showSpinner, hideSpinner, writeLog } from "@/src/lib/functions";
-import { saveAppSettings } from "../api/app-settings-client-service";
+import { saveAppSettings, SaveAppSettingsInput } from "../api/app-settings-client-service";
 import {
-  formatRemindDayLabel,
-  MAX_REMIND_DAYS,
-  MIN_REMIND_DAYS,
-  normalizeAttendanceRemindDays,
-  PRESET_REMIND_DAYS,
+  MAX_INTERVAL_DAYS,
+  MAX_MONTH_DAY,
+  MIN_INTERVAL_DAYS,
+  MIN_MONTH_DAY,
+  normalizeAppSettings,
+  PRESET_ACCEPTANCE_DAYS,
+  PRESET_ATTENDANCE_DAYS,
+  PRESET_TODO_DAYS,
 } from "../lib/remind-days";
+import { RemindDaysField } from "../components/RemindDaysField";
 import styles from "./AppSettings.module.css";
 
 type Props = {
   initialSettings: AppSettings;
 };
+
+function toEditableSettings(settings: AppSettings): SaveAppSettingsInput {
+  const normalized = normalizeAppSettings(settings as unknown as Record<string, unknown>);
+  return {
+    attendanceRemindDaysBefore: normalized.attendanceRemindDaysBefore,
+    acceptanceStartRemindDaysBefore: normalized.acceptanceStartRemindDaysBefore,
+    acceptanceEndRemindDaysBefore: normalized.acceptanceEndRemindDaysBefore,
+    todoRemindDaysBefore: normalized.todoRemindDaysBefore,
+    todoOverdueRemindIntervalDays: normalized.todoOverdueRemindIntervalDays,
+    travelSubsidyRemindIntervalDays: normalized.travelSubsidyRemindIntervalDays,
+    accountingRemindIntervalDays: normalized.accountingRemindIntervalDays,
+    yesterdayEventNoticeDaysAfter: normalized.yesterdayEventNoticeDaysAfter,
+    seasonSettlementNoticeDay: normalized.seasonSettlementNoticeDay,
+    seasonSettlementDeadlineDay: normalized.seasonSettlementDeadlineDay,
+  };
+}
 
 export function AppSettingsClient({ initialSettings }: Props) {
   const router = useRouter();
@@ -28,11 +48,10 @@ export function AppSettingsClient({ initialSettings }: Props) {
   const { setBreadcrumbs } = useBreadcrumb();
 
   const canEdit = Boolean(userData?.isSystemAdmin);
-  const initialDays = normalizeAttendanceRemindDays(initialSettings.attendanceRemindDaysBefore);
+  const initialEditable = useMemo(() => toEditableSettings(initialSettings), [initialSettings]);
 
-  const [remindDays, setRemindDays] = useState<number[]>(initialDays);
-  const [savedDays, setSavedDays] = useState<number[]>(initialDays);
-  const [customDayInput, setCustomDayInput] = useState<string>("");
+  const [form, setForm] = useState<SaveAppSettingsInput>(initialEditable);
+  const [savedForm, setSavedForm] = useState<SaveAppSettingsInput>(initialEditable);
 
   useEffect(() => {
     setBreadcrumbs([{ title: "アプリ設定", href: "/app-settings" }]);
@@ -45,58 +64,73 @@ export function AppSettingsClient({ initialSettings }: Props) {
     }
   }, [loading, canEdit, router]);
 
-  const isDirty =
-    remindDays.length !== savedDays.length ||
-    remindDays.some((d, idx) => d !== savedDays[idx]);
+  const isDirty = useMemo(
+    () => JSON.stringify(form) !== JSON.stringify(savedForm),
+    [form, savedForm]
+  );
 
-  const togglePresetDay = (day: number) => {
-    setRemindDays(prev => {
-      if (prev.includes(day)) {
-        return prev.filter(d => d !== day);
-      }
-      return [...prev, day].sort((a, b) => b - a);
-    });
+  const hasEmptyDayArray =
+    form.attendanceRemindDaysBefore.length === 0 ||
+    form.acceptanceStartRemindDaysBefore.length === 0 ||
+    form.acceptanceEndRemindDaysBefore.length === 0 ||
+    form.todoRemindDaysBefore.length === 0;
+
+  const updateNumberField = (
+    key:
+      | "todoOverdueRemindIntervalDays"
+      | "travelSubsidyRemindIntervalDays"
+      | "accountingRemindIntervalDays"
+      | "yesterdayEventNoticeDaysAfter"
+      | "seasonSettlementNoticeDay"
+      | "seasonSettlementDeadlineDay",
+    raw: string
+  ) => {
+    const parsed = parseInt(raw, 10);
+    setForm(prev => ({
+      ...prev,
+      [key]: Number.isNaN(parsed) ? 0 : parsed,
+    }));
   };
 
-  const handleAddCustomDay = async () => {
-    const trimmed = customDayInput.trim();
-    if (!trimmed) return;
-    const parsed = Number(trimmed);
-    if (!Number.isInteger(parsed) || parsed < MIN_REMIND_DAYS || parsed > MAX_REMIND_DAYS) {
-      await showDialog(`${MIN_REMIND_DAYS}〜${MAX_REMIND_DAYS}の整数で入力してください。`, true);
-      return;
-    }
-    if (!remindDays.includes(parsed)) {
-      setRemindDays(prev => [...prev, parsed].sort((a, b) => b - a));
-    }
-    setCustomDayInput("");
-  };
-
-  const handleRemoveDay = (day: number) => {
-    setRemindDays(prev => prev.filter(d => d !== day));
+  const handleReset = () => {
+    setForm(savedForm);
   };
 
   const handleSave = async () => {
     if (!userData?.id) return;
-    if (remindDays.length === 0) {
-      await showDialog("通知タイミングを1つ以上設定してください。", true);
+
+    if (hasEmptyDayArray) {
+      await showDialog("各N日前リマインド設定は、1つ以上のタイミングを選択してください。", true);
       return;
     }
 
-    const summaryText = remindDays.map(formatRemindDayLabel).join("・");
-    const confirmed = await showDialog(
-      `イベント出欠の個人LINEリマインドを「${summaryText}」に保存しますか？`
-    );
+    const intervalFields: { label: string; value: number; min: number; max: number }[] = [
+      { label: "TODO期限超過後の間隔", value: form.todoOverdueRemindIntervalDays, min: MIN_INTERVAL_DAYS, max: MAX_INTERVAL_DAYS },
+      { label: "旅費補助未提出リマインド間隔", value: form.travelSubsidyRemindIntervalDays, min: MIN_INTERVAL_DAYS, max: MAX_INTERVAL_DAYS },
+      { label: "会計精算リマインド間隔", value: form.accountingRemindIntervalDays, min: MIN_INTERVAL_DAYS, max: MAX_INTERVAL_DAYS },
+      { label: "イベント後の経費・旅費補助案内", value: form.yesterdayEventNoticeDaysAfter, min: MIN_INTERVAL_DAYS, max: MAX_INTERVAL_DAYS },
+      { label: "会計シーズン清算案内の送信日", value: form.seasonSettlementNoticeDay, min: MIN_MONTH_DAY, max: MAX_MONTH_DAY },
+      { label: "会計シーズン清算案内の清算期限日", value: form.seasonSettlementDeadlineDay, min: MIN_MONTH_DAY, max: MAX_MONTH_DAY },
+    ];
+
+    for (const f of intervalFields) {
+      if (!Number.isInteger(f.value) || f.value < f.min || f.value > f.max) {
+        await showDialog(`「${f.label}」は ${f.min}〜${f.max} の整数で入力してください。`, true);
+        return;
+      }
+    }
+
+    const confirmed = await showDialog("LINE自動通知タイミングのアプリ設定を保存しますか？");
     if (!confirmed) return;
 
     showSpinner();
     try {
-      await saveAppSettings({ attendanceRemindDaysBefore: remindDays }, userData.id);
-      setSavedDays([...remindDays]);
+      await saveAppSettings(form, userData.id);
+      setSavedForm(form);
       hideSpinner();
       await writeLog({
         dataId: "appSettings",
-        action: `アプリ設定更新（出欠リマインド: ${summaryText}）`,
+        action: "アプリ設定更新（LINE通知タイミング）",
       });
       await showDialog("アプリ設定を保存しました", true);
       router.refresh();
@@ -121,8 +155,6 @@ export function AppSettingsClient({ initialSettings }: Props) {
     );
   }
 
-  const savedSummaryLabel = savedDays.map(formatRemindDayLabel).join("・");
-
   return (
     <BaseLayout>
       <div className="page-header">
@@ -132,168 +164,232 @@ export function AppSettingsClient({ initialSettings }: Props) {
       </div>
 
       <main className="container">
-        {/* イベント出欠 個人LINEリマインド設定カード */}
+        {/* カード1: 個人LINE 通知タイミング設定 */}
         <section className={styles.card}>
           <div className={styles.cardHeader}>
             <h2 className={styles.cardTitle}>
-              <i className="fa-brands fa-line" /> イベント出欠 個人LINEリマインド設定
+              <i className="fa-brands fa-line" /> 個人LINE 通知タイミング設定
             </h2>
-            <span className={styles.currentBadge}>{savedSummaryLabel}</span>
+            <span className={styles.personalBadge}>個人LINE</span>
           </div>
 
           <p className={styles.description}>
-            開催日までの指定タイミング（N日前）に、<strong>出欠未回答のメンバーのみ</strong>へ個人LINEでカード形式（ワンタップ回答）の出欠確認を自動送信します。
-            複数日を設定することもできます（0＝当日）。
+            メンバー個人宛に自動送信されるリマインドの通知日（N日前・N日ごと）を設定します。
+            イベント出欠・日程調整・曲募集・曲投票は<strong>未回答者のみ</strong>へ送信されます。
           </p>
 
-          {/* 定番プリセット */}
-          <div className={styles.fieldBlock}>
-            <label className={styles.fieldLabel}>定番タイミングから選択（複数選択可）</label>
-            <div className={styles.presetGrid} role="group" aria-label="定番リマインド日数">
-              {PRESET_REMIND_DAYS.map(day => {
-                const isSelected = remindDays.includes(day);
-                return (
-                  <button
-                    key={day}
-                    type="button"
-                    role="checkbox"
-                    aria-checked={isSelected}
-                    className={`${styles.presetButton} ${isSelected ? styles.presetButtonActive : ""}`}
-                    onClick={() => togglePresetDay(day)}
-                  >
-                    <span className={styles.presetCheck} aria-hidden="true">
-                      {isSelected && <i className="fa-solid fa-check" />}
-                    </span>
-                    <span>{formatRemindDayLabel(day)}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <RemindDaysField
+            idPrefix="attendance"
+            title="イベント出欠確認（カード回答）"
+            description="開催日の何日前に未回答者へワンタップ回答カードを送信するか（0＝当日）"
+            presets={PRESET_ATTENDANCE_DAYS}
+            value={form.attendanceRemindDaysBefore}
+            onChange={next => setForm(prev => ({ ...prev, attendanceRemindDaysBefore: next }))}
+          />
 
-          {/* 任意の日数追加 */}
-          <div className={styles.fieldBlock}>
-            <label className={styles.fieldLabel} htmlFor="custom-remind-day">
-              任意の日数を追加（{MIN_REMIND_DAYS}〜{MAX_REMIND_DAYS}日前）
-            </label>
-            <div className={styles.customInputRow}>
-              <input
-                id="custom-remind-day"
-                type="number"
-                min={MIN_REMIND_DAYS}
-                max={MAX_REMIND_DAYS}
-                value={customDayInput}
-                onChange={e => setCustomDayInput(e.target.value)}
-                placeholder="例: 5"
-                className={styles.customInput}
-              />
-              <span className={styles.unitText}>日前</span>
-              <button
-                type="button"
-                className={styles.addDayBtn}
-                onClick={handleAddCustomDay}
-              >
-                <i className="fa-solid fa-plus" /> 追加
-              </button>
-            </div>
-          </div>
+          <RemindDaysField
+            idPrefix="acceptance-start"
+            title="日程調整・曲募集・曲投票（受付開始案内）"
+            description="受付開始日の何日前に未回答者へ案内を送信するか（0＝開始当日）"
+            presets={PRESET_ACCEPTANCE_DAYS}
+            value={form.acceptanceStartRemindDaysBefore}
+            onChange={next => setForm(prev => ({ ...prev, acceptanceStartRemindDaysBefore: next }))}
+          />
 
-          {/* 選択中タイミング一覧 */}
-          <div className={styles.fieldBlock}>
-            <label className={styles.fieldLabel}>設定中の通知タイミング</label>
-            {remindDays.length > 0 ? (
-              <div className={styles.selectedChips}>
-                {remindDays.map(day => (
-                  <span key={day} className={styles.selectedChip}>
-                    <span>{formatRemindDayLabel(day)}</span>
-                    <button
-                      type="button"
-                      className={styles.removeChipBtn}
-                      onClick={() => handleRemoveDay(day)}
-                      aria-label={`${formatRemindDayLabel(day)}を削除`}
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
+          <RemindDaysField
+            idPrefix="acceptance-end"
+            title="日程調整・曲募集・曲投票（受付終了リマインド）"
+            description="受付終了日の何日前に未回答者へ締切リマインドを送信するか（0＝締切当日）"
+            presets={PRESET_ACCEPTANCE_DAYS}
+            value={form.acceptanceEndRemindDaysBefore}
+            onChange={next => setForm(prev => ({ ...prev, acceptanceEndRemindDaysBefore: next }))}
+          />
+
+          <RemindDaysField
+            idPrefix="todo-before"
+            title="TODO 期限前リマインド"
+            description="TODO期限日の何日前に担当者へリマインドを送信するか（0＝当日）"
+            presets={PRESET_TODO_DAYS}
+            value={form.todoRemindDaysBefore}
+            onChange={next => setForm(prev => ({ ...prev, todoRemindDaysBefore: next }))}
+          />
+
+          <div className={styles.numberSettingList}>
+            <div className={styles.numberSettingRow}>
+              <div className={styles.numberSettingInfo}>
+                <label className={styles.subSettingTitle} htmlFor="todo-overdue-interval">
+                  TODO 期限超過リマインド間隔
+                </label>
+                <span className={styles.subSettingDesc}>
+                  期限切れ翌日（1日後）および以降 N日ごとに担当者へ送信
+                </span>
               </div>
-            ) : (
-              <p className={styles.emptyWarning}>
-                ※ 少なくとも1つ以上のタイミングを選択してください。
-              </p>
-            )}
-          </div>
+              <div className={styles.numberInputGroup}>
+                <input
+                  id="todo-overdue-interval"
+                  type="number"
+                  min={MIN_INTERVAL_DAYS}
+                  max={MAX_INTERVAL_DAYS}
+                  value={form.todoOverdueRemindIntervalDays}
+                  onChange={e => updateNumberField("todoOverdueRemindIntervalDays", e.target.value)}
+                  className={styles.smallNumberInput}
+                />
+                <span className={styles.unitText}>日ごと</span>
+              </div>
+            </div>
 
-          <div className={styles.previewNotice}>
-            <i className="fa-solid fa-circle-info" aria-hidden="true" />
-            <span>
-              {remindDays.length > 0 ? (
-                <>
-                  イベント開催日の <strong>{remindDays.map(formatRemindDayLabel).join("・")}</strong> に、出欠未回答メンバーへカード回答付き個人LINEを送信します。
-                </>
-              ) : (
-                "通知タイミングが未選択です。"
-              )}
-            </span>
-          </div>
+            <div className={styles.numberSettingRow}>
+              <div className={styles.numberSettingInfo}>
+                <label className={styles.subSettingTitle} htmlFor="travel-interval">
+                  旅費補助 未提出リマインド間隔
+                </label>
+                <span className={styles.subSettingDesc}>
+                  イベント開催日の N日ごとに未申請の出席者へ送信
+                </span>
+              </div>
+              <div className={styles.numberInputGroup}>
+                <input
+                  id="travel-interval"
+                  type="number"
+                  min={MIN_INTERVAL_DAYS}
+                  max={MAX_INTERVAL_DAYS}
+                  value={form.travelSubsidyRemindIntervalDays}
+                  onChange={e => updateNumberField("travelSubsidyRemindIntervalDays", e.target.value)}
+                  className={styles.smallNumberInput}
+                />
+                <span className={styles.unitText}>日ごと</span>
+              </div>
+            </div>
 
-          <div className={styles.actions}>
-            <button
-              type="button"
-              className={`save-button ${styles.saveBtn}`}
-              onClick={handleSave}
-              disabled={!isDirty || remindDays.length === 0}
-            >
-              <i className="fa-solid fa-floppy-disk" /> 設定を保存する
-            </button>
+            <div className={styles.numberSettingRow}>
+              <div className={styles.numberSettingInfo}>
+                <label className={styles.subSettingTitle} htmlFor="accounting-interval">
+                  会計精算 未入金・受取証跡リマインド間隔
+                </label>
+                <span className={styles.subSettingDesc}>
+                  シーズン終了日の N日ごとに未清算メンバー・担当者へ送信
+                </span>
+              </div>
+              <div className={styles.numberInputGroup}>
+                <input
+                  id="accounting-interval"
+                  type="number"
+                  min={MIN_INTERVAL_DAYS}
+                  max={MAX_INTERVAL_DAYS}
+                  value={form.accountingRemindIntervalDays}
+                  onChange={e => updateNumberField("accountingRemindIntervalDays", e.target.value)}
+                  className={styles.smallNumberInput}
+                />
+                <span className={styles.unitText}>日ごと</span>
+              </div>
+            </div>
           </div>
         </section>
 
-        {/* 自動通知ルール一覧（参照用） */}
+        {/* カード2: 全体LINE 通知タイミング設定 */}
         <section className={styles.card}>
           <div className={styles.cardHeader}>
             <h2 className={styles.cardTitle}>
-              <i className="fa-solid fa-bell" /> 自動LINE通知の仕様一覧
+              <i className="fa-solid fa-users" /> 全体LINE 通知タイミング設定
             </h2>
+            <span className={styles.groupBadge}>全体LINE</span>
           </div>
 
-          <div className={styles.specGroup}>
-            <h3 className={styles.specGroupTitle}>
-              <span className={styles.groupBadge}>全体LINE</span>
-            </h3>
-            <ul className={styles.specList}>
-              <li>
-                <strong>経費・旅費補助申請案内</strong>：イベント開催日の翌日に送信
-              </li>
-              <li>
-                <strong>会計シーズン清算案内</strong>：四半期初日（1/1・4/1・7/1・10/1）に送信
-              </li>
-            </ul>
-          </div>
+          <p className={styles.description}>
+            バンド全体LINEグループへ自動送信する案内のタイミングを設定します。
+          </p>
 
-          <div className={styles.specGroup}>
-            <h3 className={styles.specGroupTitle}>
-              <span className={styles.personalBadge}>個人LINE</span>
-            </h3>
-            <ul className={styles.specList}>
-              <li>
-                <strong>イベント出欠確認（カード回答）</strong>：開催日の <strong>{savedSummaryLabel}</strong> に<strong>未回答者のみ</strong>へ送信（LINEカードからそのまま回答可能）
-              </li>
-              <li>
-                <strong>日程調整・曲募集・曲投票リマインド</strong>：受付開始日・受付終了日に<strong>未回答者のみ</strong>へ送信
-              </li>
-              <li>
-                <strong>TODO期限リマインド</strong>：期限の7日前・3日前・当日、および超過後（翌日・以降7日ごと）に担当者へ送信
-              </li>
-              <li>
-                <strong>旅費補助未提出リマインド</strong>：イベント終了後7日ごとに未提出の出席者へ送信
-              </li>
-              <li>
-                <strong>会計精算リマインド</strong>：シーズン終了後7日ごとに未清算メンバーおよび担当者へ送信
-              </li>
-            </ul>
+          <div className={styles.numberSettingList}>
+            <div className={styles.numberSettingRow}>
+              <div className={styles.numberSettingInfo}>
+                <label className={styles.subSettingTitle} htmlFor="yesterday-event-days">
+                  イベント後の経費・旅費補助案内
+                </label>
+                <span className={styles.subSettingDesc}>
+                  イベント開催日の何日後に全体LINEへ送信するか（デフォルト：1日後＝翌日）
+                </span>
+              </div>
+              <div className={styles.numberInputGroup}>
+                <input
+                  id="yesterday-event-days"
+                  type="number"
+                  min={MIN_INTERVAL_DAYS}
+                  max={MAX_INTERVAL_DAYS}
+                  value={form.yesterdayEventNoticeDaysAfter}
+                  onChange={e => updateNumberField("yesterdayEventNoticeDaysAfter", e.target.value)}
+                  className={styles.smallNumberInput}
+                />
+                <span className={styles.unitText}>日後</span>
+              </div>
+            </div>
+
+            <div className={styles.numberSettingRow}>
+              <div className={styles.numberSettingInfo}>
+                <label className={styles.subSettingTitle} htmlFor="season-notice-day">
+                  会計シーズン清算案内（送信日）
+                </label>
+                <span className={styles.subSettingDesc}>
+                  四半期初月（1月・4月・7月・10月）の何日に送信するか（デフォルト：1日）
+                </span>
+              </div>
+              <div className={styles.numberInputGroup}>
+                <input
+                  id="season-notice-day"
+                  type="number"
+                  min={MIN_MONTH_DAY}
+                  max={MAX_MONTH_DAY}
+                  value={form.seasonSettlementNoticeDay}
+                  onChange={e => updateNumberField("seasonSettlementNoticeDay", e.target.value)}
+                  className={styles.smallNumberInput}
+                />
+                <span className={styles.unitText}>日</span>
+              </div>
+            </div>
+
+            <div className={styles.numberSettingRow}>
+              <div className={styles.numberSettingInfo}>
+                <label className={styles.subSettingTitle} htmlFor="season-deadline-day">
+                  会計シーズン清算案内（案内文の清算期限日）
+                </label>
+                <span className={styles.subSettingDesc}>
+                  案内メッセージ内に記載する「〇月N日まで」の日付（デフォルト：7日）
+                </span>
+              </div>
+              <div className={styles.numberInputGroup}>
+                <input
+                  id="season-deadline-day"
+                  type="number"
+                  min={MIN_MONTH_DAY}
+                  max={MAX_MONTH_DAY}
+                  value={form.seasonSettlementDeadlineDay}
+                  onChange={e => updateNumberField("seasonSettlementDeadlineDay", e.target.value)}
+                  className={styles.smallNumberInput}
+                />
+                <span className={styles.unitText}>日まで</span>
+              </div>
+            </div>
           </div>
         </section>
+
+        {/* 保存・リセットボタン */}
+        <div className={styles.actions}>
+          <button
+            type="button"
+            className={`clear-button ${styles.resetBtn}`}
+            onClick={handleReset}
+            disabled={!isDirty}
+          >
+            元に戻す
+          </button>
+          <button
+            type="button"
+            className={`save-button ${styles.saveBtn}`}
+            onClick={handleSave}
+            disabled={!isDirty || hasEmptyDayArray}
+          >
+            <i className="fa-solid fa-floppy-disk" /> 設定を保存する
+          </button>
+        </div>
       </main>
 
       <FormFooter backHref="/home" backText="ホーム" />

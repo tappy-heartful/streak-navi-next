@@ -501,8 +501,26 @@ export interface Notice {
 // ===== アプリ設定 (AppSettings) =====
 
 export interface AppSettings {
-  /** イベント出欠確認を個人LINEで未回答者へ聞くタイミング（開催日の何日前か・複数指定可、0=当日） */
+  /** イベント出欠確認（カード回答）を個人LINEで未回答者へ送るタイミング（開催日のN日前・複数可、0=当日） */
   attendanceRemindDaysBefore: number[];
+  /** 日程調整・曲募集・曲投票の受付開始案内を個人LINEで未回答者へ送るタイミング（開始日のN日前・複数可、0=開始当日） */
+  acceptanceStartRemindDaysBefore: number[];
+  /** 日程調整・曲募集・曲投票の受付終了リマインドを個人LINEで未回答者へ送るタイミング（終了日のN日前・複数可、0=締切当日） */
+  acceptanceEndRemindDaysBefore: number[];
+  /** TODO期限前リマインドを個人LINEで担当者へ送るタイミング（期限のN日前・複数可、0=当日） */
+  todoRemindDaysBefore: number[];
+  /** TODO期限超過後の個人LINEリマインド間隔（期限切れ翌日以降 N日ごと） */
+  todoOverdueRemindIntervalDays: number;
+  /** 旅費補助未提出リマインドの個人LINE間隔（イベント終了後 N日ごと） */
+  travelSubsidyRemindIntervalDays: number;
+  /** 会計精算リマインドの個人LINE間隔（シーズン終了後 N日ごと） */
+  accountingRemindIntervalDays: number;
+  /** 全体LINE：イベント後の経費・旅費補助案内の送信日（イベント開催日のN日後、デフォルト1=翌日） */
+  yesterdayEventNoticeDaysAfter: number;
+  /** 全体LINE：会計シーズン清算案内の送信日（1/4/7/10月のN日、デフォルト1日） */
+  seasonSettlementNoticeDay: number;
+  /** 全体LINE：会計シーズン清算案内メッセージ内の清算期限日（同月N日まで、デフォルト7日） */
+  seasonSettlementDeadlineDay: number;
   updatedAt?: number;
   updatedBy?: string;
 }
