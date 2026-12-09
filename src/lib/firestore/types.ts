@@ -500,10 +500,9 @@ export interface Notice {
 
 // ===== アプリ設定 (AppSettings) =====
 
-export type DayOfWeek = 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0:日, 1:月, 2:火, 3:水, 4:木, 5:金, 6:土
-
 export interface AppSettings {
-  weeklyLineDayOfWeek: DayOfWeek;
+  /** イベント出欠確認を個人LINEで未回答者へ聞くタイミング（開催日の何日前か・複数指定可、0=当日） */
+  attendanceRemindDaysBefore: number[];
   updatedAt?: number;
   updatedBy?: string;
 }

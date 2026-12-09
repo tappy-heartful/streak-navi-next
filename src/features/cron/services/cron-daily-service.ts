@@ -5,8 +5,11 @@ import { calculateBalanceAccounting, getSeasonPeriod } from "@/src/features/acco
 import { getJSTDate, format } from "@/src/lib/functions";
 import { AccountingSeason, AccountingSeasonKey, User } from "@/src/lib/firestore/types";
 import { getAppSettingsServer } from "@/src/features/app-settings/api/app-settings-server-actions";
-import { getDayOfWeekLabel } from "@/src/features/app-settings/lib/day-of-week";
-import { buildWeeklyGroupLineNotification } from "@/src/features/home/lib/announcement-builder";
+import { formatRemindDayLabel } from "@/src/features/app-settings/lib/remind-days";
+import {
+  AttendanceCardStatusOption,
+  buildAttendanceFlexMessage,
+} from "@/src/features/cron/lib/line-attendance-card";
 import {
   AcceptanceReminderKind,
   buildAcceptanceReminderMessage,
@@ -54,9 +57,9 @@ export interface DailyCronResult {
   success: boolean;
   timestamp: string;
   isForce: boolean;
-  weeklyGroupNoticeSent: boolean;
   seasonNoticeSent: boolean;
   yesterdayEventNoticeCount: number;
+  attendanceCardRemindCount: number;
   acceptanceRemindCount: number;
   todoNoticeCount: number;
   travelSubsidyNoticeCount: number;
@@ -83,36 +86,36 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
     log("⚠️ 警告: LINE_GROUP_ID または LINE_GROUP_ACCESS_TOKEN が未設定です。全体グループ宛て通知は送信されません。");
   }
 
-  let weeklyGroupNoticeSent = false;
   let seasonNoticeSent = false;
   let yesterdayEventNoticeCount = 0;
+  let attendanceCardRemindCount = 0;
   let acceptanceRemindCount = 0;
   let todoNoticeCount = 0;
   let travelSubsidyNoticeCount = 0;
   let accountingRemindCount = 0;
 
-  // 1. 週次 全体LINEお知らせ（次のイベント・出欠受付中）★ホーム画面のお知らせと共通処理
+  // 1. 会計シーズン終了翌日 (1/1, 4/1, 7/1, 10/1) の全体清算案内 (全体LINE)
   try {
-    log("--- 1. 週次 全体LINEお知らせ（次のイベント）処理開始 ---");
-    weeklyGroupNoticeSent = await execWeeklyGroupAnnouncement(now, nowJst, isForce, log);
-  } catch (err: any) {
-    log(`❌ execWeeklyGroupAnnouncement エラー: ${err.message}`);
-  }
-
-  // 2. 会計シーズン終了翌日 (1/1, 4/1, 7/1, 10/1) の全体清算案内 (全体LINE)
-  try {
-    log("--- 2. 会計シーズン清算案内処理開始 ---");
+    log("--- 1. 会計シーズン清算案内処理開始 ---");
     seasonNoticeSent = await execSeasonSettlementNotice(nowJst, isForce, log);
   } catch (err: any) {
     log(`❌ execSeasonSettlementNotice エラー: ${err.message}`);
   }
 
-  // 3. 昨日行われたイベントの経費申請・旅費補助案内 (全体LINE)
+  // 2. 昨日行われたイベントの経費申請・旅費補助案内 (全体LINE)
   try {
-    log("--- 3. 昨日イベントの経費・旅費補助案内処理開始 ---");
+    log("--- 2. 昨日イベントの経費・旅費補助案内処理開始 ---");
     yesterdayEventNoticeCount = await execYesterdayEventNotice(todayStr, isForce, log);
   } catch (err: any) {
     log(`❌ execYesterdayEventNotice エラー: ${err.message}`);
+  }
+
+  // 3. イベント出欠確認リマインド (個別LINE・カード回答・未回答者のみ)
+  try {
+    log("--- 3. イベント出欠確認（カード回答）リマインド処理開始 ---");
+    attendanceCardRemindCount = await execAttendanceCardRemindNotification(todayStr, isForce, log);
+  } catch (err: any) {
+    log(`❌ execAttendanceCardRemindNotification エラー: ${err.message}`);
   }
 
   // 4. 日程調整・曲募集・曲投票の受付開始・終了日リマインド (個別LINE・未回答者のみ)
@@ -153,9 +156,9 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
     success: true,
     timestamp: new Date().toISOString(),
     isForce,
-    weeklyGroupNoticeSent,
     seasonNoticeSent,
     yesterdayEventNoticeCount,
+    attendanceCardRemindCount,
     acceptanceRemindCount,
     todoNoticeCount,
     travelSubsidyNoticeCount,
@@ -165,90 +168,121 @@ export async function runDailyCronTasks(isForce = false): Promise<DailyCronResul
 }
 
 /**
- * 1. 週次 全体LINEお知らせ（次のイベント・出欠受付中）
- * アプリ設定(configs/appSettings)の指定曜日に実行し、ホーム画面と共通のロジックで生成する
+ * 3. イベント出欠確認リマインド (個別LINE・Flexカード回答・未回答者のみ)
+ * アプリ設定(configs/appSettings.attendanceRemindDaysBefore) で指定された「開催N日前」に送信
  */
-async function execWeeklyGroupAnnouncement(
-  now: Date,
-  nowJst: Date,
+async function execAttendanceCardRemindNotification(
+  todayStr: string,
   isForce: boolean,
   log: (m: string) => void
-): Promise<boolean> {
+): Promise<number> {
   const appSettings = await getAppSettingsServer();
-  const targetDay = appSettings.weeklyLineDayOfWeek;
-  const todayDay = nowJst.getUTCDay();
+  const targetDaysSet = new Set(appSettings.attendanceRemindDaysBefore);
+  log(
+    `[出欠カードリマインド] 設定タイミング: ${appSettings.attendanceRemindDaysBefore.map(formatRemindDayLabel).join("・")}`
+  );
 
-  if (!isForce && todayDay !== targetDay) {
-    log(
-      `[週次全体案内] 本日は${getDayOfWeekLabel(todayDay as 0 | 1 | 2 | 3 | 4 | 5 | 6)}のためスキップします（設定曜日: ${getDayOfWeekLabel(targetDay)}）。`
-    );
-    return false;
-  }
-
-  const [eventsSnap, votesSnap, callsSnap] = await Promise.all([
+  const [eventsSnap, statusesSnap, answersSnap, usersSnap, lineMsgSnap] = await Promise.all([
     adminDb.collection("events").get(),
-    adminDb.collection("votes").get(),
-    adminDb.collection("calls").get(),
+    adminDb.collection("attendanceStatuses").get(),
+    adminDb.collection("eventAttendanceAnswers").get(),
+    adminDb.collection("users").get(),
+    adminDb.collection("lineMessagingIds").get(),
   ]);
 
-  const notification = buildWeeklyGroupLineNotification(
-    {
-      events: eventsSnap.docs.map(doc => {
-        const d = doc.data();
-        return {
-          id: doc.id,
-          title: d.title || "",
-          date: d.date || "",
-          attendanceType: d.attendanceType === "schedule" ? "schedule" : "attendance",
-          acceptStartDate: d.acceptStartDate || "",
-          acceptEndDate: d.acceptEndDate || "",
-          allowAssign: Boolean(d.allowAssign),
-        };
-      }),
-      votes: votesSnap.docs.map(doc => {
-        const d = doc.data();
-        return {
-          id: doc.id,
-          name: d.name || "",
-          acceptStartDate: d.acceptStartDate || "",
-          acceptEndDate: d.acceptEndDate || "",
-        };
-      }),
-      calls: callsSnap.docs.map(doc => {
-        const d = doc.data();
-        return {
-          id: doc.id,
-          title: d.title || "",
-          acceptStartDate: d.acceptStartDate || "",
-          acceptEndDate: d.acceptEndDate || "",
-        };
-      }),
-    },
-    BASE_URL,
-    now
-  );
+  const statuses: AttendanceCardStatusOption[] = statusesSnap.docs
+    .map(d => ({ id: d.id, name: (d.data().name as string) || d.id }))
+    .sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true }));
 
-  if (!notification) {
-    log("[週次全体案内] 今後の予定イベントがないためスキップします。");
-    return false;
+  if (statuses.length === 0) {
+    log("⚠️ [出欠カードリマインド] attendanceStatuses マスタが空のためスキップします。");
+    return 0;
   }
 
-  const messageId = await sendLineGroupMessage(
-    [{ type: "text", text: notification.message }],
-    {
-      sourceCollection: "events",
-      sourceDocId: notification.eventId,
-      title: notification.title,
-      notificationType: "event",
+  const allUserIds = usersSnap.docs.map(d => d.id);
+  const userNameMap: Record<string, string> = {};
+  usersSnap.docs.forEach(d => {
+    userNameMap[d.id] = d.data().displayName || "メンバー";
+  });
+
+  const lineUidMap: Record<string, string> = {};
+  lineMsgSnap.docs.forEach(d => {
+    const lineUid = d.data()?.lineUid;
+    if (typeof lineUid === "string" && lineUid) {
+      lineUidMap[d.id] = lineUid;
     }
-  );
+  });
 
-  if (messageId) {
-    log(`[週次全体案内] 送信完了: ${notification.title}`);
-    return true;
+  // 回答済みマップ: eventId -> Set<uid>
+  const answeredByEvent: Record<string, Set<string>> = {};
+  answersSnap.docs.forEach(doc => {
+    const data = doc.data();
+    const parts = doc.id.split("_");
+    const eventId = (typeof data.eventId === "string" && data.eventId) || parts[0];
+    const uid = (typeof data.uid === "string" && data.uid) || parts[1];
+    if (!eventId || !uid) return;
+    if (!answeredByEvent[eventId]) answeredByEvent[eventId] = new Set<string>();
+    answeredByEvent[eventId].add(uid);
+  });
+
+  let sentCount = 0;
+
+  for (const doc of eventsSnap.docs) {
+    const data = doc.data();
+    if ((data.attendanceType || "attendance") !== "attendance") continue;
+    if (data.isAcceptingResponses === false) continue;
+
+    const eventDate = (data.date as string) || "";
+    if (!eventDate || eventDate < todayStr) continue;
+
+    const diffDays = diffDaysBetween(eventDate, todayStr);
+    if (!isForce && !targetDaysSet.has(diffDays)) continue;
+
+    const eventId = doc.id;
+    const eventTitle = (data.title as string) || "イベント";
+    const answeredSet = answeredByEvent[eventId] || new Set<string>();
+    const unansweredUids = findUnansweredUserIds(allUserIds, answeredSet);
+
+    if (unansweredUids.length === 0) {
+      log(`[出欠カードリマインド] 全員回答済みのためスキップ: ${eventTitle} (${eventDate})`);
+      continue;
+    }
+
+    const flexMessage = buildAttendanceFlexMessage({
+      eventId,
+      title: eventTitle,
+      date: eventDate,
+      placeName: (data.placeName as string) || "",
+      diffDays,
+      statuses,
+      baseUrl: BASE_URL,
+    });
+
+    for (const uid of unansweredUids) {
+      const lineUid = lineUidMap[uid];
+      if (!lineUid) continue;
+
+      const messageId = await sendLinePushMessage(
+        lineUid,
+        [flexMessage],
+        {
+          sourceCollection: "events",
+          sourceDocId: eventId,
+          title: `${eventTitle} 出欠確認(${formatRemindDayLabel(diffDays)})`,
+          notificationType: "event",
+          recipientUid: uid,
+          recipientName: userNameMap[uid] || "メンバー",
+        }
+      );
+
+      if (messageId) {
+        sentCount++;
+        log(`[出欠カードリマインド] 送信完了: ${eventTitle} (${formatRemindDayLabel(diffDays)}) -> ${userNameMap[uid] || uid}`);
+      }
+    }
   }
-  log(`⚠️ [週次全体案内] 送信失敗またはスキップ: ${notification.title} - LINE_GROUP_ID やトークンをご確認ください`);
-  return false;
+
+  return sentCount;
 }
 
 /**

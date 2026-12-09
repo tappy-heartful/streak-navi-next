@@ -2,6 +2,7 @@
  * LINE Messaging API ユーティリティ (Server-only)
  */
 import "server-only";
+import crypto from "crypto";
 import { adminDb } from "@/src/lib/firebase-admin";
 
 export interface LineHistoryMetadata {
@@ -61,7 +62,13 @@ export async function sendLinePushMessage(
 
       if (historyMetadata) {
         const content = chunk
-          .map((m) => (m.type === "text" ? m.text : `[${m.type}]`))
+          .map((m) =>
+            m.type === "text"
+              ? m.text
+              : m.type === "flex"
+              ? m.altText || "[カードメッセージ]"
+              : `[${m.type}]`
+          )
           .join("\n\n");
 
         await adminDb.collection("notificationIndividualHistorys").add({
@@ -91,6 +98,7 @@ export async function sendLinePushMessage(
           const sanitizedMessages = chunk.map((m) => {
             if (m.type === "text") return { type: "text", text: m.text };
             if (m.type === "image") return { type: "image", originalContentUrl: m.originalContentUrl, previewImageUrl: m.previewImageUrl };
+            if (m.type === "flex") return { type: "flex", text: m.altText || "[カードメッセージ]" };
             return m;
           });
 
@@ -240,4 +248,58 @@ export async function sendLineGroupMessage(
   }
 
   return lastMessageId;
+}
+
+/**
+ * LINE Webhook の署名 (x-line-signature) を HMAC-SHA256 で検証する
+ */
+export function verifyLineSignature(
+  rawBody: string,
+  signature: string | null,
+  channelSecret: string
+): boolean {
+  if (!signature || !channelSecret) return false;
+  const expected = crypto
+    .createHmac("sha256", channelSecret)
+    .update(rawBody)
+    .digest("base64");
+  const expectedBuf = Buffer.from(expected, "utf8");
+  const actualBuf = Buffer.from(signature, "utf8");
+  if (expectedBuf.length !== actualBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, actualBuf);
+}
+
+/**
+ * LINE Messaging API Reply メッセージ送信（Webhook応答用・無料配信枠を消費しない）
+ */
+export async function replyLineMessage(
+  replyToken: string,
+  messages: Record<string, unknown>[]
+): Promise<boolean> {
+  const token = process.env.LINE_INDIV_ACCESS_TOKEN;
+  if (!token || !replyToken) {
+    console.warn("LINE_INDIV_ACCESS_TOKEN or replyToken is missing. Skipping reply.");
+    return false;
+  }
+
+  try {
+    const response = await fetch("https://api.line.me/v2/bot/message/reply", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ replyToken, messages: messages.slice(0, 5) }),
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.text();
+      console.error(`LINE Reply failed: ${response.status} ${errorBody}`);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error("replyLineMessage exception:", err);
+    return false;
+  }
 }

@@ -1,9 +1,9 @@
 import { doc, setDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "@/src/lib/firebase";
-import { DayOfWeek } from "@/src/lib/firestore/types";
+import { normalizeAttendanceRemindDays } from "../lib/remind-days";
 
 export interface SaveAppSettingsInput {
-  weeklyLineDayOfWeek: DayOfWeek;
+  attendanceRemindDaysBefore: number[];
 }
 
 /**
@@ -13,10 +13,11 @@ export async function saveAppSettings(
   input: SaveAppSettingsInput,
   updatedBy: string
 ): Promise<void> {
+  const normalizedDays = normalizeAttendanceRemindDays(input.attendanceRemindDaysBefore);
   await setDoc(
     doc(db, "configs", "appSettings"),
     {
-      weeklyLineDayOfWeek: input.weeklyLineDayOfWeek,
+      attendanceRemindDaysBefore: normalizedDays,
       updatedBy,
       updatedAt: serverTimestamp(),
     },

@@ -52,40 +52,50 @@ vi.mock("../api/app-settings-client-service", () => ({
   saveAppSettings: (...args: unknown[]) => mockSaveAppSettings(...args),
 }));
 
-describe("AppSettingsClient（アプリ設定画面）", () => {
+describe("AppSettingsClient（アプリ設定画面：イベント出欠リマインド日数）", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("初期設定の曜日が選択状態で表示され、曜日を変更して保存できる", async () => {
+  it("初期設定のN日前が選択表示され、プリセットや任意日数を追加して保存できる", async () => {
     mockShowDialog
       .mockResolvedValueOnce(true)  // 保存確認OK
       .mockResolvedValueOnce(true); // 完了ダイアログOK
 
-    render(<AppSettingsClient initialSettings={{ weeklyLineDayOfWeek: 0 }} />);
+    render(<AppSettingsClient initialSettings={{ attendanceRemindDaysBefore: [7] }} />);
 
-    const sundayRadio = screen.getByRole("radio", { name: /日曜日/ });
-    const wednesdayRadio = screen.getByRole("radio", { name: /水曜日/ });
+    const day7Check = screen.getByRole("checkbox", { name: "7日前" });
+    const day3Check = screen.getByRole("checkbox", { name: "3日前" });
     const saveButton = screen.getByRole("button", { name: /設定を保存する/ });
 
-    expect(sundayRadio).toHaveAttribute("aria-checked", "true");
+    expect(day7Check).toHaveAttribute("aria-checked", "true");
+    expect(day3Check).toHaveAttribute("aria-checked", "false");
     expect(saveButton).toBeDisabled();
 
-    // 水曜日に変更
-    fireEvent.click(wednesdayRadio);
-    expect(wednesdayRadio).toHaveAttribute("aria-checked", "true");
-    expect(sundayRadio).toHaveAttribute("aria-checked", "false");
+    // プリセット「3日前」を追加
+    fireEvent.click(day3Check);
+    expect(day3Check).toHaveAttribute("aria-checked", "true");
     expect(saveButton).not.toBeDisabled();
+
+    // 任意日数「5日前」を追加
+    const input = screen.getByLabelText(/任意の日数を追加/);
+    fireEvent.change(input, { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: /追加/ }));
+
+    expect(screen.getByLabelText("5日前を削除")).toBeInTheDocument();
 
     // 保存
     fireEvent.click(saveButton);
 
     await waitFor(() => {
-      expect(mockSaveAppSettings).toHaveBeenCalledWith({ weeklyLineDayOfWeek: 3 }, "admin1");
+      expect(mockSaveAppSettings).toHaveBeenCalledWith(
+        { attendanceRemindDaysBefore: [7, 5, 3] },
+        "admin1"
+      );
     });
     expect(mockShowDialog).toHaveBeenNthCalledWith(
       1,
-      "全体LINEの週次お知らせ曜日を「毎週 水曜日」に保存しますか？"
+      "イベント出欠の個人LINEリマインドを「7日前・5日前・3日前」に保存しますか？"
     );
     expect(mockWriteLog).toHaveBeenCalledTimes(1);
     expect(mockRefresh).toHaveBeenCalledTimes(1);
