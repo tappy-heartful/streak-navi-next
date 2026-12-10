@@ -41,11 +41,14 @@ import {
 import { getRecordingCategoryLabel } from "@/src/features/recording/lib/recording-search-engine";
 import { getEffectiveSoloSections, buildSoloAssignmentsMap, normalizeSoloCount } from "@/src/features/assign/lib/solo-utils";
 import { SetlistConfirm } from "@/src/components/Setlist/SetlistConfirm";
+import { NotificationScheduleCard } from "@/src/components/Common/NotificationScheduleCard";
+import { ScheduledNotificationItem } from "@/src/features/app-settings/lib/notification-schedule";
 import styles from "./EventConfirm.module.css";
 
 type Props = {
   eventId: string;
   data: EventConfirmData;
+  notificationSchedule?: ScheduledNotificationItem[];
 };
 
 function isEventPast(event: Event): boolean {
@@ -54,7 +57,7 @@ function isEventPast(event: Event): boolean {
   return event.date < todayStr;
 }
 
-export function EventConfirmClient({ eventId, data }: Props) {
+export function EventConfirmClient({ eventId, data, notificationSchedule }: Props) {
   const router = useRouter();
   const { userData, isAdmin } = useAuth();
   const uid = userData?.id;
@@ -498,6 +501,14 @@ export function EventConfirmClient({ eventId, data }: Props) {
 
         {/* タイトル */}
         <DisplayField label="タイトル">{event.title}</DisplayField>
+
+        {/* LINE通知予定日（イベント管理者のみ表示） */}
+        {isAdmin && notificationSchedule && (
+          <NotificationScheduleCard
+            items={notificationSchedule}
+            showSettingsLink={Boolean(userData?.isSystemAdmin)}
+          />
+        )}
 
         {/* 場所・アクセス情報ブロック */}
         <div className={styles.locationBlock}>

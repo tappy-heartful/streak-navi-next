@@ -10,15 +10,18 @@ import { useAuth } from "@/src/contexts/AuthContext";
 import { isInTerm, buildYouTubeHtml, extractYouTubeId, showDialog, showSpinner, hideSpinner, globalLineDefaultImage, writeLog } from "@/src/lib/functions";
 import { deleteVoteWithAnswers, deleteMyVoteAnswer } from "@/src/features/vote/api/vote-client-service";
 import { Modal } from "@/src/components/Modal";
+import { NotificationScheduleCard } from "@/src/components/Common/NotificationScheduleCard";
+import { ScheduledNotificationItem } from "@/src/features/app-settings/lib/notification-schedule";
 
 type Props = {
   voteData: Vote;
   voteId: string;
   voteAnswers: VoteAnswer[];
   usersMap: Record<string, { name: string; pictureUrl: string }>;
+  notificationSchedule?: ScheduledNotificationItem[];
 };
 
-export function VoteConfirmClient({ voteData, voteId, voteAnswers, usersMap }: Props) {
+export function VoteConfirmClient({ voteData, voteId, voteAnswers, usersMap, notificationSchedule }: Props) {
   const router = useRouter();
   const { userData, isAdmin } = useAuth();
   const uid = userData?.id;
@@ -201,6 +204,12 @@ export function VoteConfirmClient({ voteData, voteId, voteAnswers, usersMap }: P
         <DisplayField label="受付期間">
           {voteData.acceptStartDate} ～ {voteData.acceptEndDate}
         </DisplayField>
+        {isAdmin && notificationSchedule && (
+          <NotificationScheduleCard
+            items={notificationSchedule}
+            showSettingsLink={Boolean(userData?.isSystemAdmin)}
+          />
+        )}
         <DisplayField label="作成者">{voteData.createdBy}</DisplayField>
         <DisplayField label="回答数">
           {isActive ? "受付中" : "期間外"}（{participantCount}人が回答済）

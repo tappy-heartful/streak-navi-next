@@ -9,6 +9,8 @@ import { Call, CallAnswer, CallAnswerSong } from "@/src/lib/firestore/types";
 import { useAuth } from "@/src/contexts/AuthContext";
 import { isInTerm, buildYouTubeHtml, extractYouTubeId, showDialog, showSpinner, hideSpinner, writeLog } from "@/src/lib/functions";
 import { deleteCallWithAnswers, deleteMyCallAnswer } from "@/src/features/call/api/call-client-service";
+import { NotificationScheduleCard } from "@/src/components/Common/NotificationScheduleCard";
+import { ScheduledNotificationItem } from "@/src/features/app-settings/lib/notification-schedule";
 
 type Props = {
   callData: Call;
@@ -16,11 +18,12 @@ type Props = {
   callAnswers: CallAnswer[];
   usersMap: Record<string, { displayName: string; pictureUrl?: string }>;
   scoreStatusMap: Record<string, string>;
+  notificationSchedule?: ScheduledNotificationItem[];
 };
 
-export function CallConfirmClient({ callData, callId, callAnswers, usersMap, scoreStatusMap }: Props) {
+export function CallConfirmClient({ callData, callId, callAnswers, usersMap, scoreStatusMap, notificationSchedule }: Props) {
   const router = useRouter();
-  const { userData } = useAuth();
+  const { userData, isAdmin } = useAuth();
   const uid = userData?.id;
 
   // 全回答からYouTube IDを収集（表示順：ジャンル順 → 回答者順）
@@ -156,6 +159,12 @@ export function CallConfirmClient({ callData, callId, callAnswers, usersMap, sco
         <DisplayField label="受付期間">
           {callData.acceptStartDate} ～ {callData.acceptEndDate}
         </DisplayField>
+        {isAdmin && notificationSchedule && (
+          <NotificationScheduleCard
+            items={notificationSchedule}
+            showSettingsLink={Boolean(userData?.isSystemAdmin)}
+          />
+        )}
         <DisplayField label="1人あたり各ジャンル回答可能数">
           {callData.maxSongsPerGenre ? `${callData.maxSongsPerGenre}曲` : "無制限"}
         </DisplayField>

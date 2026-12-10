@@ -1,5 +1,8 @@
 import { getCallServer, getCallConfirmDataServer } from "@/src/features/call/api/call-server-actions";
 import { CallConfirmClient } from "@/src/features/call/views/confirm/CallConfirmClient";
+import { getAppSettingsServer } from "@/src/features/app-settings/api/app-settings-server-actions";
+import { buildAcceptanceNotificationSchedule } from "@/src/features/app-settings/lib/notification-schedule";
+import { format } from "@/src/lib/functions";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 
@@ -24,12 +27,20 @@ export default async function CallConfirmPage({ searchParams }: Props) {
 
   if (!callId) notFound();
 
-  const [callData, confirmData] = await Promise.all([
+  const [callData, confirmData, appSettings] = await Promise.all([
     getCallServer(callId),
     getCallConfirmDataServer(callId),
+    getAppSettingsServer(),
   ]);
 
   if (!callData) notFound();
+
+  const todayStr = format(new Date(), "yyyy.MM.dd");
+  const notificationSchedule = buildAcceptanceNotificationSchedule(
+    { acceptStartDate: callData.acceptStartDate, acceptEndDate: callData.acceptEndDate },
+    appSettings,
+    todayStr
+  );
 
   return (
     <CallConfirmClient
@@ -38,6 +49,7 @@ export default async function CallConfirmPage({ searchParams }: Props) {
       callAnswers={confirmData.callAnswers}
       usersMap={confirmData.usersMap}
       scoreStatusMap={confirmData.scoreStatusMap}
+      notificationSchedule={notificationSchedule}
     />
   );
 }
