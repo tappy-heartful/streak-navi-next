@@ -94,9 +94,27 @@ export function buildNotificationSamplePreview(
               acceptEndDate: "2026.12.25",
             },
           ],
+          recordings: [
+            {
+              id: "sample-rec-1",
+              title: "第4回リハ 全体アーカイブ",
+              date: "2026.12.06",
+              category: "video",
+              createdAt: sampleDate.getTime() - 5 * 24 * 60 * 60 * 1000,
+            },
+          ],
+          boards: [
+            {
+              id: "sample-board-1",
+              title: "冬ライブ当日の搬入・集合時間について",
+              sectionId: null,
+              createdAt: sampleDate.getTime() - 3 * 24 * 60 * 60 * 1000,
+            },
+          ],
         },
         SAMPLE_BASE_URL,
-        sampleDate
+        sampleDate,
+        { recentWeeks: settings.weeklyGroupNoticeRecentWeeks }
       );
 
       return {
@@ -104,7 +122,7 @@ export function buildNotificationSamplePreview(
         title: "週次お知らせ（ホーム画面共通）",
         channel: "group",
         timingSummary: settings.weeklyGroupNoticeEnabled
-          ? `毎週 ${getDayOfWeekLabel(settings.weeklyGroupNoticeDayOfWeek)} に送信`
+          ? `毎週 ${getDayOfWeekLabel(settings.weeklyGroupNoticeDayOfWeek)} に送信（新着録音・録画／掲示板：直近${settings.weeklyGroupNoticeRecentWeeks}週間）`
           : "現在OFF（送信停止中）",
         bubbles: [
           {

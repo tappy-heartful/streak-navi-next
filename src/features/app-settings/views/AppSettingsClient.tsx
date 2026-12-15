@@ -14,8 +14,10 @@ import {
   getDayOfWeekLabel,
   MAX_INTERVAL_DAYS,
   MAX_MONTH_DAY,
+  MAX_RECENT_WEEKS,
   MIN_INTERVAL_DAYS,
   MIN_MONTH_DAY,
+  MIN_RECENT_WEEKS,
   normalizeAppSettings,
   PRESET_ACCEPTANCE_DAYS,
   PRESET_ATTENDANCE_DAYS,
@@ -38,6 +40,7 @@ function toEditableSettings(settings: AppSettings): SaveAppSettingsInput {
   return {
     weeklyGroupNoticeEnabled: normalized.weeklyGroupNoticeEnabled,
     weeklyGroupNoticeDayOfWeek: normalized.weeklyGroupNoticeDayOfWeek,
+    weeklyGroupNoticeRecentWeeks: normalized.weeklyGroupNoticeRecentWeeks,
     attendanceRemindDaysBefore: normalized.attendanceRemindDaysBefore,
     acceptanceStartRemindDaysBefore: normalized.acceptanceStartRemindDaysBefore,
     acceptanceEndRemindDaysBefore: normalized.acceptanceEndRemindDaysBefore,
@@ -92,6 +95,7 @@ export function AppSettingsClient({ initialSettings }: Props) {
 
   const updateNumberField = (
     key:
+      | "weeklyGroupNoticeRecentWeeks"
       | "todoOverdueRemindIntervalDays"
       | "travelSubsidyRemindIntervalDays"
       | "accountingRemindIntervalDays"
@@ -120,6 +124,7 @@ export function AppSettingsClient({ initialSettings }: Props) {
     }
 
     const intervalFields: { label: string; value: number; min: number; max: number }[] = [
+      { label: "新着録音・録画／掲示板の対象期間", value: form.weeklyGroupNoticeRecentWeeks, min: MIN_RECENT_WEEKS, max: MAX_RECENT_WEEKS },
       { label: "TODO期限超過後の間隔", value: form.todoOverdueRemindIntervalDays, min: MIN_INTERVAL_DAYS, max: MAX_INTERVAL_DAYS },
       { label: "旅費補助未提出リマインド間隔", value: form.travelSubsidyRemindIntervalDays, min: MIN_INTERVAL_DAYS, max: MAX_INTERVAL_DAYS },
       { label: "会計精算リマインド間隔", value: form.accountingRemindIntervalDays, min: MIN_INTERVAL_DAYS, max: MAX_INTERVAL_DAYS },
@@ -206,7 +211,7 @@ export function AppSettingsClient({ initialSettings }: Props) {
                   }
                 >
                   {form.weeklyGroupNoticeEnabled
-                    ? `毎週 ${getDayOfWeekLabel(form.weeklyGroupNoticeDayOfWeek)}`
+                    ? `毎週 ${getDayOfWeekLabel(form.weeklyGroupNoticeDayOfWeek)}（直近${form.weeklyGroupNoticeRecentWeeks}週間）`
                     : "送信しない"}
                 </span>
                 <button
@@ -220,7 +225,7 @@ export function AppSettingsClient({ initialSettings }: Props) {
               </div>
             </div>
             <p className={styles.subSettingDesc}>
-              ホーム画面の「お知らせ」と同じ内容（次のイベントの「あとN日」表示・受付中の投票/募集/日程調整・譜割り・今後の予定）を週1回全体LINEへ送信します。
+              ホーム画面の「お知らせ」と同じ内容（次のイベントの「あとN日」表示・受付中の投票/募集/日程調整・譜割り・今後の予定）に加え、直近{form.weeklyGroupNoticeRecentWeeks}週間の新着録音・録画および全体向け掲示板を週1回全体LINEへ送信します。
             </p>
 
             {/* 送る / 送らない 切替 */}
@@ -253,41 +258,67 @@ export function AppSettingsClient({ initialSettings }: Props) {
               </button>
             </div>
 
-            {/* 曜日選択（デフォルト土曜） */}
+            {/* 曜日選択（デフォルト土曜）＆ 新着対象期間（デフォルト4週間） */}
             {form.weeklyGroupNoticeEnabled && (
-              <div
-                className={styles.dayGrid}
-                role="radiogroup"
-                aria-label="全体LINE週次お知らせの送信曜日"
-              >
-                {DAY_OF_WEEK_OPTIONS.map(opt => {
-                  const isSelected = form.weeklyGroupNoticeDayOfWeek === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={isSelected}
-                      aria-label={`週次お知らせ曜日 ${opt.fullLabel}`}
-                      className={`${styles.dayButton} ${
-                        isSelected ? styles.dayButtonActive : ""
-                      } ${
-                        opt.value === 0
-                          ? styles.daySunday
-                          : opt.value === 6
-                          ? styles.daySaturday
-                          : ""
-                      }`}
-                      onClick={() =>
-                        setForm(prev => ({ ...prev, weeklyGroupNoticeDayOfWeek: opt.value }))
-                      }
-                    >
-                      <span className={styles.dayShort}>{opt.shortLabel}</span>
-                      <span className={styles.daySub}>{opt.fullLabel}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              <>
+                <div
+                  className={styles.dayGrid}
+                  role="radiogroup"
+                  aria-label="全体LINE週次お知らせの送信曜日"
+                >
+                  {DAY_OF_WEEK_OPTIONS.map(opt => {
+                    const isSelected = form.weeklyGroupNoticeDayOfWeek === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        aria-label={`週次お知らせ曜日 ${opt.fullLabel}`}
+                        className={`${styles.dayButton} ${
+                          isSelected ? styles.dayButtonActive : ""
+                        } ${
+                          opt.value === 0
+                            ? styles.daySunday
+                            : opt.value === 6
+                            ? styles.daySaturday
+                            : ""
+                        }`}
+                        onClick={() =>
+                          setForm(prev => ({ ...prev, weeklyGroupNoticeDayOfWeek: opt.value }))
+                        }
+                      >
+                        <span className={styles.dayShort}>{opt.shortLabel}</span>
+                        <span className={styles.daySub}>{opt.fullLabel}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className={styles.numberSettingRow} style={{ marginTop: "12px" }}>
+                  <div className={styles.numberSettingInfo}>
+                    <label className={styles.subSettingTitle} htmlFor="weekly-recent-weeks">
+                      新着録音・録画／掲示板の対象期間
+                    </label>
+                    <span className={styles.subSettingDesc}>
+                      直近何週間以内に登録された録音・録画および全体向け掲示板を含めるか（デフォルト：4週間）
+                    </span>
+                  </div>
+                  <div className={styles.numberInputGroup}>
+                    <span className={styles.numberPrefix}>直近</span>
+                    <input
+                      id="weekly-recent-weeks"
+                      type="number"
+                      min={MIN_RECENT_WEEKS}
+                      max={MAX_RECENT_WEEKS}
+                      className={styles.numberInput}
+                      value={form.weeklyGroupNoticeRecentWeeks}
+                      onChange={e => updateNumberField("weeklyGroupNoticeRecentWeeks", e.target.value)}
+                    />
+                    <span className={styles.numberUnit}>週間</span>
+                  </div>
+                </div>
+              </>
             )}
           </div>
 

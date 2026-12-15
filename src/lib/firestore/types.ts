@@ -518,6 +518,8 @@ export interface AppSettings {
   weeklyGroupNoticeEnabled: boolean;
   /** 全体LINE：週1回のお知らせを送信する曜日（0:日〜6:土、デフォルト 6=土曜日） */
   weeklyGroupNoticeDayOfWeek: DayOfWeek;
+  /** 全体LINE：週1回のお知らせに含める新規録音・録画および新規掲示板の対象期間（直近M週間、デフォルト 4週間） */
+  weeklyGroupNoticeRecentWeeks: number;
   /** イベント出欠確認（カード回答）を個人LINEで未回答者へ送るタイミング（開催日のN日前・複数可、0=当日） */
   attendanceRemindDaysBefore: number[];
   /** 日程調整・曲募集・曲投票の受付開始案内を個人LINEで未回答者へ送るタイミング（開始日のN日前・複数可、0=開始当日） */

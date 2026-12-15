@@ -135,4 +135,80 @@ describe("announcement-builder（ホームお知らせ＆週次全体LINE共通�
     );
     expect(emptyWeekly).toBeNull();
   });
+
+  it("直近M週間の新着録音・録画および全体向け掲示板のみを全体LINEお知らせに含め、パート限定掲示板や期間外は除外する", () => {
+    const dayMs = 24 * 60 * 60 * 1000;
+    const nowMs = baseDate.getTime();
+
+    const sourceWithRecent: AnnouncementSourceData = {
+      events: [],
+      votes: [],
+      calls: [],
+      recordings: [
+        {
+          id: "rec_recent",
+          title: "直近リハ録画",
+          date: "2026.12.01",
+          category: "video",
+          createdAt: nowMs - 10 * dayMs, // 10日前（4週間以内）
+        },
+        {
+          id: "rec_old",
+          title: "昔の録音",
+          date: "2026.10.01",
+          category: "audio",
+          createdAt: nowMs - 35 * dayMs, // 35日前（4週間超）
+        },
+      ],
+      boards: [
+        {
+          id: "board_recent_all",
+          title: "全体向け連絡事項",
+          sectionId: null,
+          createdAt: nowMs - 5 * dayMs, // 5日前（4週間以内・全体）
+        },
+        {
+          id: "board_recent_part",
+          title: "サックスパート限定連絡",
+          sectionId: "1",
+          createdAt: nowMs - 2 * dayMs, // パート限定 → 全体LINEへは絶対に出さない
+        },
+        {
+          id: "board_old_all",
+          title: "過去の全体連絡",
+          sectionId: null,
+          createdAt: nowMs - 30 * dayMs, // 30日前（4週間超）
+        },
+      ],
+    };
+
+    // デフォルト（直近4週間 = 28日）
+    const weekly4w = buildWeeklyGroupLineNotification(
+      sourceWithRecent,
+      "https://streak-navi.vercel.app",
+      baseDate
+    );
+    expect(weekly4w).not.toBeNull();
+    expect(weekly4w?.message).toContain("新着の録音・録画（直近4週間）");
+    expect(weekly4w?.message).toContain("2026.12.01 直近リハ録画");
+    expect(weekly4w?.message).toContain("https://streak-navi.vercel.app/recording/confirm?recordingId=rec_recent");
+    expect(weekly4w?.message).not.toContain("昔の録音");
+
+    expect(weekly4w?.message).toContain("新着の掲示板（直近4週間）");
+    expect(weekly4w?.message).toContain("全体向け連絡事項");
+    expect(weekly4w?.message).toContain("https://streak-navi.vercel.app/board/confirm?boardId=board_recent_all");
+    expect(weekly4w?.message).not.toContain("サックスパート限定連絡");
+    expect(weekly4w?.message).not.toContain("過去の全体連絡");
+
+    // 対象期間を直近1週間（7日）に変更すると、10日前の録画は除外され5日前の掲示板のみ残る
+    const weekly1w = buildWeeklyGroupLineNotification(
+      sourceWithRecent,
+      "https://streak-navi.vercel.app",
+      baseDate,
+      { recentWeeks: 1 }
+    );
+    expect(weekly1w?.message).not.toContain("直近リハ録画");
+    expect(weekly1w?.message).toContain("新着の掲示板（直近1週間）");
+    expect(weekly1w?.message).toContain("全体向け連絡事項");
+  });
 });

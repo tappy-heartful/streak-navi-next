@@ -18,6 +18,7 @@ export async function saveAppSettings(
     {
       weeklyGroupNoticeEnabled: normalized.weeklyGroupNoticeEnabled,
       weeklyGroupNoticeDayOfWeek: normalized.weeklyGroupNoticeDayOfWeek,
+      weeklyGroupNoticeRecentWeeks: normalized.weeklyGroupNoticeRecentWeeks,
       attendanceRemindDaysBefore: normalized.attendanceRemindDaysBefore,
       acceptanceStartRemindDaysBefore: normalized.acceptanceStartRemindDaysBefore,
       acceptanceEndRemindDaysBefore: normalized.acceptanceEndRemindDaysBefore,

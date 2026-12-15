@@ -203,11 +203,22 @@ async function execWeeklyGroupAnnouncement(
     return false;
   }
 
-  const [eventsSnap, votesSnap, callsSnap] = await Promise.all([
+  const [eventsSnap, votesSnap, callsSnap, recordingsSnap, boardsSnap] = await Promise.all([
     adminDb.collection("events").get(),
     adminDb.collection("votes").get(),
     adminDb.collection("calls").get(),
+    adminDb.collection("recordings").get(),
+    adminDb.collection("boards").get(),
   ]);
+
+  const toMillis = (val: unknown): number => {
+    if (!val) return 0;
+    if (typeof val === "number") return val;
+    if (typeof val === "object" && val !== null && "toMillis" in val && typeof (val as { toMillis: () => number }).toMillis === "function") {
+      return (val as { toMillis: () => number }).toMillis();
+    }
+    return 0;
+  };
 
   const notification = buildWeeklyGroupLineNotification(
     {
@@ -241,9 +252,30 @@ async function execWeeklyGroupAnnouncement(
           acceptEndDate: d.acceptEndDate || "",
         };
       }),
+      recordings: recordingsSnap.docs.map(doc => {
+        const d = doc.data();
+        const category = d.category === "audio" || d.category === "video" ? d.category : "other";
+        return {
+          id: doc.id,
+          title: d.title || "",
+          date: d.date || "",
+          category,
+          createdAt: toMillis(d.createdAt),
+        };
+      }),
+      boards: boardsSnap.docs.map(doc => {
+        const d = doc.data();
+        return {
+          id: doc.id,
+          title: d.title || "",
+          sectionId: typeof d.sectionId === "string" && d.sectionId.trim() ? d.sectionId.trim() : null,
+          createdAt: toMillis(d.createdAt),
+        };
+      }),
     },
     BASE_URL,
-    now
+    now,
+    { recentWeeks: appSettings.weeklyGroupNoticeRecentWeeks }
   );
 
   if (!notification) {

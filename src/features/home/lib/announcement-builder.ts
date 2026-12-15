@@ -24,10 +24,32 @@ export interface AnnouncementCallInput {
   acceptEndDate?: string;
 }
 
+export interface AnnouncementRecordingInput {
+  id: string;
+  title: string;
+  date?: string;        // "yyyy.MM.dd"
+  category?: "audio" | "video" | "other";
+  createdAt?: number;   // epoch millis
+}
+
+export interface AnnouncementBoardInput {
+  id: string;
+  title: string;
+  sectionId?: string | null; // null / "" = 全体向け、値あり = パート限定（全体LINEでは除外）
+  createdAt?: number;        // epoch millis
+}
+
 export interface AnnouncementSourceData {
   events: AnnouncementEventInput[];
   votes: AnnouncementVoteInput[];
   calls: AnnouncementCallInput[];
+  recordings?: AnnouncementRecordingInput[];
+  boards?: AnnouncementBoardInput[];
+}
+
+export interface AnnouncementBuildOptions {
+  /** 週次全体LINEお知らせに含める新着録音・録画および新着掲示板の対象期間（直近M週間、デフォルト4） */
+  recentWeeks?: number;
 }
 
 export interface NextEventAnnouncement {
@@ -46,6 +68,9 @@ export interface AnnouncementSummary {
   upcomingAttendance: AnnouncementEventInput[];
   nextEvent: NextEventAnnouncement | null;
   assignPending: AnnouncementEventInput[];
+  recentRecordings: AnnouncementRecordingInput[];
+  recentBoards: AnnouncementBoardInput[];
+  recentWeeks: number;
 }
 
 export interface WeeklyGroupLineNotification {
@@ -86,9 +111,15 @@ function isInTermAt(startDateStr: string | undefined, endDateStr: string | undef
  */
 export function buildAnnouncementSummary(
   source: AnnouncementSourceData,
-  baseDate: Date = new Date()
+  baseDate: Date = new Date(),
+  options: AnnouncementBuildOptions = {}
 ): AnnouncementSummary {
   const nowMs = baseDate.getTime();
+  const recentWeeks =
+    typeof options.recentWeeks === "number" && Number.isInteger(options.recentWeeks) && options.recentWeeks >= 1
+      ? options.recentWeeks
+      : 4;
+  const recentCutoffMs = nowMs - recentWeeks * 7 * 24 * 60 * 60 * 1000;
   const { dotStr: todayStr, hyphenStr: todayHyphenStr } = toJstDateParts(baseDate);
   const todayMidnight = new Date(`${todayHyphenStr}T00:00:00+09:00`).getTime();
 
@@ -126,6 +157,23 @@ export function buildAnnouncementSummary(
 
   const assignPending = upcomingAttendance.filter(e => Boolean(e.allowAssign));
 
+  // 直近M週間の新規録音・録画（登録日時 createdAt 基準、新しい順）
+  const recentRecordings = (source.recordings || [])
+    .filter(r => typeof r.createdAt === "number" && r.createdAt > 0 && r.createdAt >= recentCutoffMs && r.createdAt <= nowMs + 60_000)
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+  // 直近M週間の新規掲示板（全体向けのみ: パート限定 sectionId 付きは全体LINEへ漏洩させない）
+  const recentBoards = (source.boards || [])
+    .filter(
+      b =>
+        !b.sectionId &&
+        typeof b.createdAt === "number" &&
+        b.createdAt > 0 &&
+        b.createdAt >= recentCutoffMs &&
+        b.createdAt <= nowMs + 60_000
+    )
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
   return {
     todayStr,
     activeVotes,
@@ -134,6 +182,9 @@ export function buildAnnouncementSummary(
     upcomingAttendance,
     nextEvent,
     assignPending,
+    recentRecordings,
+    recentBoards,
+    recentWeeks,
   };
 }
 
@@ -193,15 +244,15 @@ export function buildHomeAnnouncements(
 }
 
 /**
- * 週1回の全体LINEお知らせを構築（ホーム画面のお知らせ内容と完全共通化）
- * 受付中の曲投票・曲募集・日程調整、次のイベント（あとN日表示）、譜割り受付、今後のイベント予定をまとめて配信
+ * 週1回の全体LINEお知らせを構築（ホーム画面のお知らせ内容と完全共通化＋直近M週間の新着録音・録画＆全体掲示板）
  */
 export function buildWeeklyGroupLineNotification(
   source: AnnouncementSourceData,
   baseUrl: string,
-  baseDate: Date = new Date()
+  baseDate: Date = new Date(),
+  options: AnnouncementBuildOptions = {}
 ): WeeklyGroupLineNotification | null {
-  const summary = buildAnnouncementSummary(source, baseDate);
+  const summary = buildAnnouncementSummary(source, baseDate, options);
   const normalizedBaseUrl = baseUrl.replace(/\/+$/, "");
   const sections: string[] = [];
 
@@ -243,6 +294,23 @@ export function buildWeeklyGroupLineNotification(
   if (summary.upcomingAttendance.length > 0) {
     const lines = summary.upcomingAttendance.map(e => `・📅${e.date} ${e.title}`);
     sections.push(`📅 今後のイベント予定\n${lines.join("\n")}`);
+  }
+
+  if (summary.recentRecordings.length > 0) {
+    const lines = summary.recentRecordings.map(r => {
+      const datePrefix = r.date ? `${r.date} ` : "";
+      return `・${datePrefix}${r.title}\n  ${normalizedBaseUrl}/recording/confirm?recordingId=${r.id}`;
+    });
+    sections.push(`🎙️ 新着の録音・録画（直近${summary.recentWeeks}週間）\n${lines.join("\n")}`);
+  }
+
+  if (summary.recentBoards.length > 0) {
+    const lines = summary.recentBoards.map(b => {
+      const parts = b.createdAt ? toJstDateParts(new Date(b.createdAt)) : null;
+      const datePrefix = parts ? `${parts.month}/${parts.day} ` : "";
+      return `・${datePrefix}${b.title}\n  ${normalizedBaseUrl}/board/confirm?boardId=${b.id}`;
+    });
+    sections.push(`📌 新着の掲示板（直近${summary.recentWeeks}週間）\n${lines.join("\n")}`);
   }
 
   if (sections.length === 0) {

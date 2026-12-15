@@ -72,9 +72,13 @@ describe("AppSettingsClient（アプリ設定画面：全LINE通知タイミン�
     expect(screen.getByRole("radio", { name: "送る" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("radio", { name: "週次お知らせ曜日 土曜日" })).toHaveAttribute("aria-checked", "true");
 
-    // 週次お知らせを日曜日に変更
+    // 週次お知らせを日曜日に変更 ＆ 新着対象期間を 2週間へ変更
     fireEvent.click(screen.getByRole("radio", { name: "週次お知らせ曜日 日曜日" }));
     expect(screen.getByRole("radio", { name: "週次お知らせ曜日 日曜日" })).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.change(screen.getByLabelText("新着録音・録画／掲示板の対象期間"), {
+      target: { value: "2" },
+    });
 
     // 1. イベント出欠確認に「3日前」を追加
     const attendanceDay3 = screen.getByRole("checkbox", { name: "イベント出欠確認（カード回答） 3日前" });
@@ -109,6 +113,7 @@ describe("AppSettingsClient（アプリ設定画面：全LINE通知タイミン�
         {
           weeklyGroupNoticeEnabled: true,
           weeklyGroupNoticeDayOfWeek: 0,
+          weeklyGroupNoticeRecentWeeks: 2,
           attendanceRemindDaysBefore: [7, 3],
           acceptanceStartRemindDaysBefore: [0],
           acceptanceEndRemindDaysBefore: [1, 0],
@@ -130,11 +135,13 @@ describe("AppSettingsClient（アプリ設定画面：全LINE通知タイミン�
   it("各通知の「サンプル」ボタンでメッセージサンプルモーダルが開き、現在の入力内容が反映される", () => {
     render(<AppSettingsClient initialSettings={DEFAULT_APP_SETTINGS} />);
 
-    // 1. 全体LINE 週次お知らせサンプル（ホーム画面同様「あとN日」が含まれる）
+    // 1. 全体LINE 週次お知らせサンプル（ホーム画面同様「あとN日」＋直近M週間の新着録音・録画＆掲示板が含まれる）
     fireEvent.click(screen.getByLabelText("週1回のお知らせのメッセージサンプルを見る"));
     const dialog1 = screen.getByRole("dialog");
     expect(dialog1.textContent).toContain("イベントまであと8日です！");
-    expect(dialog1.textContent).toContain("毎週 土曜日 に送信");
+    expect(dialog1.textContent).toContain("毎週 土曜日 に送信（新着録音・録画／掲示板：直近4週間）");
+    expect(dialog1.textContent).toContain("新着の録音・録画（直近4週間）");
+    expect(dialog1.textContent).toContain("新着の掲示板（直近4週間）");
     fireEvent.click(screen.getAllByRole("button", { name: "閉じる" })[0]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 

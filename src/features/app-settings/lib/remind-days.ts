@@ -6,9 +6,12 @@ export const MIN_INTERVAL_DAYS = 1;
 export const MAX_INTERVAL_DAYS = 30;
 export const MIN_MONTH_DAY = 1;
 export const MAX_MONTH_DAY = 28;
+export const MIN_RECENT_WEEKS = 1;
+export const MAX_RECENT_WEEKS = 52;
 
 export const DEFAULT_WEEKLY_GROUP_NOTICE_ENABLED = true;
 export const DEFAULT_WEEKLY_GROUP_NOTICE_DAY: DayOfWeek = 6; // デフォルト: 土曜日
+export const DEFAULT_WEEKLY_GROUP_NOTICE_RECENT_WEEKS = 4; // デフォルト: 直近4週間
 
 export const DAY_OF_WEEK_OPTIONS: { value: DayOfWeek; shortLabel: string; fullLabel: string }[] = [
   { value: 0, shortLabel: "日", fullLabel: "日曜日" },
@@ -28,6 +31,7 @@ export const DEFAULT_TODO_REMIND_DAYS: number[] = [7, 3, 0];
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   weeklyGroupNoticeEnabled: DEFAULT_WEEKLY_GROUP_NOTICE_ENABLED,
   weeklyGroupNoticeDayOfWeek: DEFAULT_WEEKLY_GROUP_NOTICE_DAY,
+  weeklyGroupNoticeRecentWeeks: DEFAULT_WEEKLY_GROUP_NOTICE_RECENT_WEEKS,
   attendanceRemindDaysBefore: [...DEFAULT_ATTENDANCE_REMIND_DAYS],
   acceptanceStartRemindDaysBefore: [...DEFAULT_ACCEPTANCE_START_REMIND_DAYS],
   acceptanceEndRemindDaysBefore: [...DEFAULT_ACCEPTANCE_END_REMIND_DAYS],
@@ -117,6 +121,12 @@ export function normalizeAppSettings(raw: Record<string, unknown> | undefined | 
     weeklyGroupNoticeDayOfWeek: normalizeDayOfWeek(
       resolvedDay,
       DEFAULT_APP_SETTINGS.weeklyGroupNoticeDayOfWeek
+    ),
+    weeklyGroupNoticeRecentWeeks: normalizeIntInRange(
+      data.weeklyGroupNoticeRecentWeeks,
+      MIN_RECENT_WEEKS,
+      MAX_RECENT_WEEKS,
+      DEFAULT_APP_SETTINGS.weeklyGroupNoticeRecentWeeks
     ),
     attendanceRemindDaysBefore: normalizeDaysArray(
       data.attendanceRemindDaysBefore,
