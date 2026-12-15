@@ -142,7 +142,7 @@ export function RecordingTimestampsEditor({
 
       const data = (await res.json().catch(() => ({}))) as {
         timestamps?: RecordingTimestamp[];
-        transcriptSource?: "input" | "youtube";
+        transcriptSource?: "input" | "youtube" | "youtube_video";
         error?: string;
       };
 
@@ -152,7 +152,11 @@ export function RecordingTimestampsEditor({
       }
 
       const label =
-        data.transcriptSource === "youtube" ? "YouTube字幕＋Gemini AI" : "Gemini AI";
+        data.transcriptSource === "youtube_video"
+          ? "YouTube動画直接解析＋Gemini AI"
+          : data.transcriptSource === "youtube"
+          ? "YouTube字幕＋Gemini AI"
+          : "Gemini AI";
       await applyGeneratedTimestamps(data.timestamps, label);
     } catch {
       setAiError("通信エラーが発生しました。ネットワーク状態を確認して再度お試しください。");

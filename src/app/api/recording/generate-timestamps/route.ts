@@ -6,6 +6,7 @@ import {
   normalizeTranscriptText,
   sortTimestamps,
 } from "@/src/features/recording/lib/timestamp-utils";
+import { extractSafeYouTubeId } from "@/src/features/recording/lib/recording-search-engine";
 import { fetchYouTubeTranscriptBestEffort } from "@/src/features/recording/lib/youtube-transcript-fetcher";
 
 export const dynamic = "force-dynamic";
@@ -28,9 +29,30 @@ interface RawGeminiTimestamp {
   kind?: unknown;
 }
 
+async function callGeminiWithRetry(
+  endpoint: string,
+  payload: Record<string, unknown>
+): Promise<Response> {
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  // 一時的な高負荷(503)の場合は1.2秒後に1回リトライ
+  if (res.status === 503) {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    return fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  }
+  return res;
+}
+
 /**
  * POST /api/recording/generate-timestamps
- * Google Gemini API を用いて YouTube の文字起こし／字幕テキストから
+ * Google Gemini API を用いて YouTube の文字起こし／字幕／動画から
  * 練習動画のタイムスタンプ（曲名＋指導コメント要約）を自動生成する
  */
 export async function POST(req: NextRequest) {
@@ -61,7 +83,7 @@ export async function POST(req: NextRequest) {
         {
           code: "GEMINI_API_KEY_NOT_CONFIGURED",
           error:
-            "Gemini API キー（GEMINI_API_KEY）が未設定のため自動生成できません。「外部AI用プロンプトをコピー」ボタンから Gemini / ChatGPT に貼り付けて作成することもできます。",
+            "Gemini API キー（GEMINI_API_KEY）が未設定のため自動生成できません。「プロンプトをコピーして Gemini を開く」から Google AI Pro で作成することもできます。",
         },
         { status: 503 }
       );
@@ -86,9 +108,10 @@ export async function POST(req: NextRequest) {
         ? body.videoIndex
         : 0;
 
-    // 4. 文字起こしの準備（入力優先、空なら YouTube URL からベストエフォート取得）
-    let transcriptSource: "input" | "youtube" = "input";
+    // 4. 文字起こしの準備（入力優先 → YouTube字幕自動取得 → 公開動画ならGemini直接動画解析）
+    let transcriptSource: "input" | "youtube" | "youtube_video" = "input";
     let normalizedTranscript = normalizeTranscriptText(rawTranscript);
+    let directYoutubeUri = "";
 
     if (!normalizedTranscript && youtubeUrl) {
       const fetched = await fetchYouTubeTranscriptBestEffort(youtubeUrl);
@@ -96,22 +119,24 @@ export async function POST(req: NextRequest) {
         normalizedTranscript = fetched;
         transcriptSource = "youtube";
       } else {
-        return NextResponse.json(
-          {
-            code: "TRANSCRIPT_FETCH_FAILED",
-            error:
-              "YouTubeから字幕を自動取得できませんでした（限定公開動画や配信直後の字幕生成待ちの場合があります）。YouTubeの「文字起こし」をコピーして下のテキスト欄に貼り付けるか、.srt / .vtt ファイルを読み込んでお試しください。",
-          },
-          { status: 422 }
-        );
+        const videoId = extractSafeYouTubeId(youtubeUrl);
+        if (videoId) {
+          directYoutubeUri = `https://www.youtube.com/watch?v=${videoId}`;
+          transcriptSource = "youtube_video";
+        } else {
+          return NextResponse.json(
+            { error: "有効なYouTube URL、または文字起こしテキストを入力してください。" },
+            { status: 400 }
+          );
+        }
       }
     }
 
-    if (!normalizedTranscript) {
+    if (!normalizedTranscript && !directYoutubeUri) {
       return NextResponse.json(
         {
           error:
-            "文字起こしテキストを入力するか、字幕付きのYouTube URLを入力してから実行してください。",
+            "文字起こしテキストを入力するか、YouTube URLを入力してから実行してください。",
         },
         { status: 400 }
       );
@@ -127,71 +152,95 @@ export async function POST(req: NextRequest) {
     const setlistInstruction =
       setlistSongs.length > 0
         ? `【当日の演奏予定曲（セットリスト）】\n${setlistSongs.map((s) => `- ${s}`).join("\n")}\n` +
-          `※字幕では英語曲名やジャズ用語がカタカナや別単語に誤変換されやすいため、上記セットリストと照合して正式な曲名に補正してください。\n\n`
+          `※字幕や音声では英語曲名・ジャズ用語がカタカナや別単語に誤認識されやすいため、上記セットリストと照合して正式な曲名に補正してください。\n\n`
         : "";
 
-    const prompt =
+    const baseRules =
       `あなたは社会人ビッグバンド（ジャズオーケストラ）の練習アーカイブ整理アシスタントです。\n` +
-      `以下のYouTube練習動画の文字起こしから、メンバーが見返しやすいタイムスタンプ一覧（曲の切り替わり＋指導・修正コメント要約）を抽出してください。\n\n` +
+      `以下のYouTube練習動画から、メンバーが見返しやすいタイムスタンプ一覧（曲の切り替わり＋指導・修正コメント要約）を抽出してください。\n\n` +
       (recordingTitle ? `【動画タイトル】\n${recordingTitle}\n\n` : "") +
       setlistInstruction +
       `【抽出ルール】\n` +
-      `1. 時刻(time)は必ず文字起こしに実際に登場する時刻を使い、"mm:ss" または "h:mm:ss" 形式で返してください。\n` +
+      `1. 時刻(time)は必ず動画内の正確な時刻を使い、"mm:ss" または "h:mm:ss" 形式で返してください。\n` +
       `2. kind は以下の基準で分類してください：\n` +
       `   - "song": 新しい曲の練習・通しが始まるタイミング（title に正式な曲名を入れる）\n` +
       `   - "comment": 曲の途中で止めて行う重要な指導・バランス調整・小節指定のアドバイス（title に対象の曲名または対象パートを入れ、comment に修正ポイントを簡潔に要約）\n` +
       `   - "other": チューニング、挨拶、休憩、連絡事項など\n` +
       `3. 演奏直後の短い感想や指導は、直前の "song" の comment にまとめても構いません。重要な指導が別時刻にまとまっている場合は "comment" として独立したタイムスタンプにしてください。\n` +
       `4. 雑談や無関係な細切れ発言は省き、見返しに価値のある項目だけを時系列順（最大50件程度）に整理してください。\n` +
-      `5. comment は日本語で簡潔に（1〜2文、どのパート・どの箇所・どう直すかが分かるように）まとめてください。\n\n` +
-      `【文字起こしデータ】\n` +
-      truncatedTranscript;
+      `5. comment は日本語で簡潔に（1〜2文、どのパート・どの箇所・どう直すかが分かるように）まとめてください。\n`;
+
+    const parts: Record<string, unknown>[] = directYoutubeUri
+      ? [
+          { fileData: { fileUri: directYoutubeUri } },
+          { text: baseRules },
+        ]
+      : [
+          {
+            text: `${baseRules}\n【文字起こしデータ】\n${truncatedTranscript}`,
+          },
+        ];
 
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       model
     )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-    const geminiRes = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.2,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: "OBJECT",
-            properties: {
-              timestamps: {
-                type: "ARRAY",
-                items: {
-                  type: "OBJECT",
-                  properties: {
-                    time: { type: "STRING" },
-                    title: { type: "STRING" },
-                    comment: { type: "STRING" },
-                    kind: {
-                      type: "STRING",
-                      enum: ["song", "comment", "other"],
-                    },
+    const geminiRes = await callGeminiWithRetry(endpoint, {
+      contents: [{ role: "user", parts }],
+      generationConfig: {
+        temperature: 0.2,
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: "OBJECT",
+          properties: {
+            timestamps: {
+              type: "ARRAY",
+              items: {
+                type: "OBJECT",
+                properties: {
+                  time: { type: "STRING" },
+                  title: { type: "STRING" },
+                  comment: { type: "STRING" },
+                  kind: {
+                    type: "STRING",
+                    enum: ["song", "comment", "other"],
                   },
-                  required: ["time", "title", "kind"],
                 },
+                required: ["time", "title", "kind"],
               },
             },
-            required: ["timestamps"],
           },
+          required: ["timestamps"],
         },
-      }),
+      },
     });
 
     if (!geminiRes.ok) {
       const errText = await geminiRes.text();
       console.error(`[generate-timestamps] Gemini API error (${geminiRes.status}):`, errText);
+
+      // 限定公開動画で字幕自動取得も直接動画解析もできなかった場合
+      if (directYoutubeUri && (geminiRes.status === 400 || geminiRes.status === 403 || geminiRes.status === 404)) {
+        return NextResponse.json(
+          {
+            code: "TRANSCRIPT_FETCH_FAILED",
+            error:
+              "このYouTube動画から字幕を自動取得できませんでした（限定公開動画や字幕未生成の可能性があります）。YouTube動画ページの「もっと見る」→「文字起こしを表示」からコピーして下のテキスト欄に貼り付けるか、.srt / .vtt ファイルを読み込んで再度お試しください。",
+          },
+          { status: 422 }
+        );
+      }
+
       if (geminiRes.status === 429) {
         return NextResponse.json(
           { error: "Gemini API の利用上限（レート制限）に達しました。少し時間をおいて再度お試しください。" },
           { status: 429 }
+        );
+      }
+      if (geminiRes.status === 503) {
+        return NextResponse.json(
+          { error: "現在 Gemini API が一時的に混雑しています。数秒おいてもう一度お試しください。" },
+          { status: 503 }
         );
       }
       if (geminiRes.status === 400 || geminiRes.status === 403) {
@@ -235,14 +284,15 @@ export async function POST(req: NextRequest) {
     const normalizedList: RecordingTimestamp[] = sortTimestamps(
       rawList
         .map((item): RecordingTimestamp | null => {
-          const normTime =
-            typeof item.time === "string" ? normalizeTimestampString(item.time) : null;
+          const cleanedTime =
+            typeof item.time === "string"
+              ? item.time.trim().replace(/[.,]\d+$/, "")
+              : "";
+          const normTime = normalizeTimestampString(cleanedTime);
           const title = typeof item.title === "string" ? item.title.trim() : "";
           const comment = typeof item.comment === "string" ? item.comment.trim() : "";
           const kind: RecordingTimestampKind =
-            item.kind === "song" || item.kind === "comment" || item.kind === "other"
-              ? item.kind
-              : "song";
+            item.kind === "comment" || item.kind === "other" ? item.kind : "song";
 
           if (!normTime || !title) return null;
           return {

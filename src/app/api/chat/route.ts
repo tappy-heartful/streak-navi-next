@@ -329,18 +329,28 @@ ${context}`;
       model
     )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-    const geminiRes = await fetch(endpoint, {
+    const requestBody = JSON.stringify({
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      contents: geminiContents,
+      generationConfig: {
+        maxOutputTokens: 1024,
+        temperature: 0.4,
+      },
+    });
+
+    let geminiRes = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemInstruction }] },
-        contents: geminiContents,
-        generationConfig: {
-          maxOutputTokens: 1024,
-          temperature: 0.4,
-        },
-      }),
+      body: requestBody,
     });
+    if (geminiRes.status === 503) {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      geminiRes = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: requestBody,
+      });
+    }
 
     if (!geminiRes.ok) {
       const errText = await geminiRes.text();

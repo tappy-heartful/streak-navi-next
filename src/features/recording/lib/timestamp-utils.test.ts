@@ -10,6 +10,7 @@ import {
   sortTimestamps,
 } from "./timestamp-utils";
 import { extractSafeYouTubeId, recordingFilterFn } from "./recording-search-engine";
+import { parseYouTubeCaptionBody } from "./youtube-transcript-fetcher";
 import { Recording } from "@/src/lib/firestore/types";
 
 describe("timestamp-utils（YouTubeタイムスタンプ・字幕処理）", () => {
@@ -119,5 +120,20 @@ describe("timestamp-utils（YouTubeタイムスタンプ・字幕処理）", () 
         sort: "date-desc",
       })
     ).toBe(true);
+  });
+
+  it("YouTube timedtext の format3 XML / 旧XML / JSON3 をすべてパースできる", () => {
+    const format3Xml = `<?xml version="1.0" encoding="utf-8" ?><timedtext format="3"><body><p t="18640" d="3240"><s>チューニング</s> <s>始めます</s></p><p t="312000" d="4000">Sing &amp; Swing</p></body></timedtext>`;
+    expect(parseYouTubeCaptionBody(format3Xml)).toBe(
+      `[00:18] チューニング 始めます\n[05:12] Sing & Swing`
+    );
+
+    const legacyXml = `<transcript><text start="65.2" dur="2.1">次はキャラバン</text></transcript>`;
+    expect(parseYouTubeCaptionBody(legacyXml)).toBe(`[01:05] 次はキャラバン`);
+
+    const json3 = JSON.stringify({
+      events: [{ tStartMs: 125000, segs: [{ utf8: "トランペット" }, { utf8: "強めで" }] }],
+    });
+    expect(parseYouTubeCaptionBody(json3)).toBe(`[02:05] トランペット強めで`);
   });
 });
