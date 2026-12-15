@@ -1,6 +1,13 @@
 import "server-only";
 import { adminDb } from "@/src/lib/firebase-admin";
-import { Recording, RecordingCategory, RecordingFile, RecordingLink } from "@/src/lib/firestore/types";
+import {
+  Recording,
+  RecordingCategory,
+  RecordingFile,
+  RecordingLink,
+  RecordingTimestamp,
+  RecordingTimestampKind,
+} from "@/src/lib/firestore/types";
 
 function toRecordingDoc(doc: FirebaseFirestore.DocumentSnapshot): Recording {
   const data = doc.data() || {};
@@ -30,6 +37,28 @@ function toRecordingDoc(doc: FirebaseFirestore.DocumentSnapshot): Recording {
     ? data.youtubeUrls.filter((u: unknown): u is string => typeof u === "string" && u.trim().length > 0)
     : [];
 
+  const youtubeTimestamps: RecordingTimestamp[] = Array.isArray(data.youtubeTimestamps)
+    ? data.youtubeTimestamps
+        .map((t: Record<string, unknown>) => {
+          const kind: RecordingTimestampKind =
+            t.kind === "song" || t.kind === "comment" || t.kind === "other"
+              ? t.kind
+              : "song";
+          const videoIndex =
+            typeof t.videoIndex === "number" && Number.isInteger(t.videoIndex) && t.videoIndex >= 0
+              ? t.videoIndex
+              : 0;
+          return {
+            time: String(t.time || "").trim(),
+            title: String(t.title || "").trim(),
+            ...(typeof t.comment === "string" && t.comment.trim() ? { comment: t.comment.trim() } : {}),
+            kind,
+            videoIndex,
+          };
+        })
+        .filter((t) => t.time.length > 0 && t.title.length > 0)
+    : [];
+
   const toMillis = (val: unknown): number => {
     if (!val) return 0;
     if (typeof val === "number") return val;
@@ -48,6 +77,7 @@ function toRecordingDoc(doc: FirebaseFirestore.DocumentSnapshot): Recording {
     eventTitle: typeof data.eventTitle === "string" ? data.eventTitle : "",
     description: typeof data.description === "string" ? data.description : "",
     youtubeUrls,
+    youtubeTimestamps,
     links,
     files,
     createdBy: typeof data.createdBy === "string" ? data.createdBy : "",
@@ -82,17 +112,52 @@ export async function getRecordingServer(recordingId: string): Promise<Recording
   return toRecordingDoc(docSnap);
 }
 
+export interface RecordingEventOption {
+  id: string;
+  title: string;
+  date: string;
+  songTitles: string[];
+}
+
 /**
- * 紐付け用のイベント一覧を取得（日付降順）
+ * 紐付け用のイベント一覧を取得（日付降順・セットリスト曲名付き）
  */
-export async function getRecordingEventsServer(): Promise<{ id: string; title: string; date: string }[]> {
-  const snap = await adminDb.collection("events").get();
-  const events = snap.docs.map((doc) => {
+export async function getRecordingEventsServer(): Promise<RecordingEventOption[]> {
+  const [eventsSnap, scoresSnap] = await Promise.all([
+    adminDb.collection("events").get(),
+    adminDb.collection("scores").get(),
+  ]);
+
+  const scoresMap: Record<string, string> = {};
+  scoresSnap.docs.forEach((doc) => {
+    const d = doc.data() || {};
+    const name = String(d.title || d.abbreviation || "").trim();
+    if (name) scoresMap[doc.id] = name;
+  });
+
+  const events = eventsSnap.docs.map((doc) => {
     const data = doc.data() || {};
+    const songTitles: string[] = [];
+    const seen = new Set<string>();
+    if (Array.isArray(data.setlist)) {
+      for (const group of data.setlist as Array<{ songIds?: unknown[] }>) {
+        if (!Array.isArray(group?.songIds)) continue;
+        for (const sid of group.songIds) {
+          if (typeof sid !== "string") continue;
+          const title = scoresMap[sid];
+          if (title && !seen.has(title)) {
+            seen.add(title);
+            songTitles.push(title);
+          }
+        }
+      }
+    }
+
     return {
       id: doc.id,
       title: String(data.title || ""),
       date: String(data.date || ""),
+      songTitles,
     };
   });
 

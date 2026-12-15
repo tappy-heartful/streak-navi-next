@@ -2,7 +2,13 @@
 
 import { auth, db } from "@/src/lib/firebase";
 import { collection, addDoc, doc, updateDoc, serverTimestamp, deleteDoc } from "firebase/firestore";
-import { RecordingCategory, RecordingFile, RecordingLink } from "@/src/lib/firestore/types";
+import {
+  RecordingCategory,
+  RecordingFile,
+  RecordingLink,
+  RecordingTimestamp,
+} from "@/src/lib/firestore/types";
+import { normalizeTimestampString, sortTimestamps } from "@/src/features/recording/lib/timestamp-utils";
 
 export interface RecordingFormPayload {
   title: string;
@@ -12,6 +18,7 @@ export interface RecordingFormPayload {
   eventTitle?: string;
   description?: string;
   youtubeUrls: string[];
+  youtubeTimestamps?: RecordingTimestamp[];
   links: RecordingLink[];
   files: RecordingFile[];
 }
@@ -31,6 +38,26 @@ export async function saveRecording(
 
   const normalizedDate = data.date.replace(/-/g, ".");
   const cleanYoutubeUrls = data.youtubeUrls.map((u) => u.trim()).filter(Boolean);
+  const cleanYoutubeTimestamps = sortTimestamps(
+    (data.youtubeTimestamps || [])
+      .map((t) => {
+        const normalizedTime = normalizeTimestampString(t.time);
+        const title = (t.title || "").trim();
+        const comment = (t.comment || "").trim();
+        if (!normalizedTime || !title) return null;
+        return {
+          time: normalizedTime,
+          title,
+          ...(comment ? { comment } : {}),
+          kind: t.kind === "comment" || t.kind === "other" ? t.kind : ("song" as const),
+          videoIndex:
+            typeof t.videoIndex === "number" && Number.isInteger(t.videoIndex) && t.videoIndex >= 0
+              ? t.videoIndex
+              : 0,
+        };
+      })
+      .filter((t): t is NonNullable<typeof t> => t !== null)
+  );
   const cleanLinks = data.links
     .map((l) => ({ title: l.title.trim(), url: l.url.trim() }))
     .filter((l) => l.url.length > 0);
@@ -54,6 +81,7 @@ export async function saveRecording(
     eventTitle: data.eventTitle || "",
     description: (data.description || "").trim(),
     youtubeUrls: cleanYoutubeUrls,
+    youtubeTimestamps: cleanYoutubeTimestamps,
     links: cleanLinks,
     files: cleanFiles,
     updatedAt: serverTimestamp(),

@@ -229,6 +229,16 @@ export interface RecordingLink {
   url: string;
 }
 
+export type RecordingTimestampKind = "song" | "comment" | "other";
+
+export interface RecordingTimestamp {
+  time: string;                    // "mm:ss" または "h:mm:ss"
+  title: string;                   // 曲名・セクション見出し
+  comment?: string;                // 指導コメント・メモ要約（任意）
+  kind?: RecordingTimestampKind;   // "song" | "comment" | "other"
+  videoIndex?: number;             // 複数YouTube URL登録時の対象インデックス（デフォルト 0）
+}
+
 export interface Recording {
   id: string;
   title: string;
@@ -238,6 +248,7 @@ export interface Recording {
   eventTitle?: string;
   description?: string;
   youtubeUrls?: string[];
+  youtubeTimestamps?: RecordingTimestamp[];
   links?: RecordingLink[];
   files?: RecordingFile[];
   createdBy?: string;

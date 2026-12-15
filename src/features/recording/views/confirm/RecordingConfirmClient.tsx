@@ -1,11 +1,11 @@
 "use client";
 
-import React from "react";
+import React, { useRef, useState } from "react";
 import Link from "next/link";
 import { BaseLayout } from "@/src/components/Layout/BaseLayout";
 import { ConfirmLayout } from "@/src/components/Layout/ConfirmLayout";
 import { DisplayField } from "@/src/components/Form/DisplayField";
-import { Recording } from "@/src/lib/firestore/types";
+import { Recording, RecordingTimestampKind } from "@/src/lib/firestore/types";
 import { useAuth } from "@/src/contexts/AuthContext";
 import {
   getRecordingCategoryLabel,
@@ -14,6 +14,13 @@ import {
   formatFileSize,
   extractSafeYouTubeId,
 } from "@/src/features/recording/lib/recording-search-engine";
+import {
+  formatForYouTubeDescription,
+  getTimestampKindLabel,
+  parseTimestampToSeconds,
+  sortTimestamps,
+} from "@/src/features/recording/lib/timestamp-utils";
+import { showDialog } from "@/src/lib/functions";
 import styles from "./RecordingConfirm.module.css";
 
 type Props = {
@@ -29,9 +36,46 @@ export function RecordingConfirmClient({ recordingData, recordingId }: Props) {
   );
   const canEditOrDelete = isCreator || isAdmin;
 
+  // 各YouTube動画ごとの再生ジャンプ位置管理
+  const [seekState, setSeekState] = useState<
+    Record<number, { seconds: number; key: number; activeId: string }>
+  >({});
+  const [kindFilter, setKindFilter] = useState<"all" | RecordingTimestampKind>("all");
+  const playerRefs = useRef<Record<number, HTMLDivElement | null>>({});
+
   const youtubeEntries = (recordingData.youtubeUrls || [])
     .map((url) => ({ url, videoId: extractSafeYouTubeId(url) }))
     .filter((entry) => entry.videoId.length > 0);
+
+  const allTimestamps = sortTimestamps(recordingData.youtubeTimestamps || []);
+
+  const handleJumpToTimestamp = (videoIdx: number, seconds: number, itemKey: string) => {
+    setSeekState((prev) => ({
+      ...prev,
+      [videoIdx]: { seconds, key: (prev[videoIdx]?.key || 0) + 1, activeId: itemKey },
+    }));
+    const el = playerRefs.current[videoIdx];
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  };
+
+  const handleCopyChapters = async (videoIdx: number) => {
+    const text = formatForYouTubeDescription(
+      allTimestamps,
+      youtubeEntries.length > 1 ? videoIdx : undefined
+    );
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      await showDialog(
+        "YouTube概要欄用のチャプターテキストをコピーしました！\nそのままYouTubeの説明欄に貼り付けられます。",
+        true
+      );
+    } catch {
+      await showDialog("クリップボードへのコピーに失敗しました。", true);
+    }
+  };
 
   const playlistUrl =
     youtubeEntries.length > 1
@@ -157,31 +201,154 @@ export function RecordingConfirmClient({ recordingData, recordingId }: Props) {
                   <i className="fa-solid fa-arrow-up-right-from-square" />
                 </a>
               )}
-              {youtubeEntries.map((entry, idx) => (
-                <div key={`${entry.videoId}_${idx}`} className={styles.youtubeCard}>
-                  <div className={styles.videoWrapper}>
-                    <iframe
-                      src={`https://www.youtube.com/embed/${entry.videoId}?playsinline=1`}
-                      title={`${recordingData.title} YouTube ${idx + 1}`}
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen
-                      className={styles.videoIframe}
-                    />
+              {youtubeEntries.map((entry, idx) => {
+                const videoTimestamps = allTimestamps.filter((t) =>
+                  youtubeEntries.length > 1 ? (t.videoIndex ?? 0) === idx : true
+                );
+                const hasSongs = videoTimestamps.some((t) => (t.kind || "song") === "song");
+                const hasComments = videoTimestamps.some((t) => t.kind === "comment");
+                const filteredTimestamps =
+                  kindFilter === "all"
+                    ? videoTimestamps
+                    : videoTimestamps.filter((t) => (t.kind || "song") === kindFilter);
+
+                const seek = seekState[idx];
+                const embedSrc = seek
+                  ? `https://www.youtube.com/embed/${entry.videoId}?start=${seek.seconds}&autoplay=1&playsinline=1`
+                  : `https://www.youtube.com/embed/${entry.videoId}?playsinline=1`;
+
+                return (
+                  <div
+                    key={`${entry.videoId}_${idx}`}
+                    className={styles.youtubeCard}
+                    ref={(el) => {
+                      playerRefs.current[idx] = el;
+                    }}
+                  >
+                    <div className={styles.videoWrapper}>
+                      <iframe
+                        key={`${entry.videoId}_${seek?.key || 0}`}
+                        src={embedSrc}
+                        title={`${recordingData.title} YouTube ${idx + 1}`}
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
+                        className={styles.videoIframe}
+                      />
+                    </div>
+                    <div className={styles.youtubeFooter}>
+                      <a
+                        href={entry.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={styles.externalActionBtn}
+                      >
+                        <i className="fa-brands fa-youtube" />
+                        <span>YouTubeで開く</span>
+                        <i className="fa-solid fa-arrow-up-right-from-square" />
+                      </a>
+                    </div>
+
+                    {videoTimestamps.length > 0 && (
+                      <div className={styles.timestampsBox}>
+                        <div className={styles.timestampsHeader}>
+                          <span className={styles.timestampsTitle}>
+                            <i className="fa-solid fa-clock" style={{ color: "#16a34a" }} />
+                            タイムスタンプ（{videoTimestamps.length}件・タップで頭出し再生）
+                          </span>
+                          <button
+                            type="button"
+                            className={styles.copyChapterBtn}
+                            onClick={() => handleCopyChapters(idx)}
+                          >
+                            <i className="fa-regular fa-copy" /> 概要欄用コピー
+                          </button>
+                        </div>
+
+                        {hasSongs && hasComments && (
+                          <div className={styles.filterRow}>
+                            <button
+                              type="button"
+                              className={`${styles.filterChip} ${
+                                kindFilter === "all" ? styles.filterChipActive : ""
+                              }`}
+                              onClick={() => setKindFilter("all")}
+                            >
+                              すべて ({videoTimestamps.length})
+                            </button>
+                            <button
+                              type="button"
+                              className={`${styles.filterChip} ${
+                                kindFilter === "song" ? styles.filterChipActive : ""
+                              }`}
+                              onClick={() => setKindFilter("song")}
+                            >
+                              🎵 曲 ({videoTimestamps.filter((t) => (t.kind || "song") === "song").length})
+                            </button>
+                            <button
+                              type="button"
+                              className={`${styles.filterChip} ${
+                                kindFilter === "comment" ? styles.filterChipActive : ""
+                              }`}
+                              onClick={() => setKindFilter("comment")}
+                            >
+                              💬 コメント ({videoTimestamps.filter((t) => t.kind === "comment").length})
+                            </button>
+                          </div>
+                        )}
+
+                        <ul className={styles.chapterList}>
+                          {filteredTimestamps.map((ts, tIdx) => {
+                            const sec = parseTimestampToSeconds(ts.time) ?? 0;
+                            const itemKey = `${idx}_${ts.time}_${tIdx}`;
+                            const isActive = seek?.activeId === itemKey;
+                            const kind = ts.kind || "song";
+                            const kindClass =
+                              kind === "song"
+                                ? styles.chapterKindSong
+                                : kind === "comment"
+                                ? styles.chapterKindComment
+                                : styles.chapterKindOther;
+                            const ytTimeUrl = `https://www.youtube.com/watch?v=${entry.videoId}&t=${sec}s`;
+
+                            return (
+                              <li key={itemKey} className={styles.chapterItem}>
+                                <button
+                                  type="button"
+                                  className={`${styles.chapterJumpBtn} ${
+                                    isActive ? styles.chapterJumpBtnActive : ""
+                                  }`}
+                                  onClick={() => handleJumpToTimestamp(idx, sec, itemKey)}
+                                >
+                                  <div className={styles.chapterTopRow}>
+                                    <span className={styles.chapterTime}>{ts.time}</span>
+                                    <span className={kindClass}>
+                                      {getTimestampKindLabel(kind)}
+                                    </span>
+                                    <span className={styles.chapterTitle}>{ts.title}</span>
+                                  </div>
+                                  {ts.comment && (
+                                    <div className={styles.chapterComment}>{ts.comment}</div>
+                                  )}
+                                </button>
+                                <a
+                                  href={ytTimeUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className={styles.chapterExternalBtn}
+                                  title="YouTubeアプリ/別タブでこの時刻から開く"
+                                  aria-label={`${ts.time} ${ts.title} をYouTubeで開く`}
+                                >
+                                  <i className="fa-solid fa-arrow-up-right-from-square" />
+                                </a>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    )}
                   </div>
-                  <div className={styles.youtubeFooter}>
-                    <a
-                      href={entry.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={styles.externalActionBtn}
-                    >
-                      <i className="fa-brands fa-youtube" />
-                      <span>YouTubeで開く</span>
-                      <i className="fa-solid fa-arrow-up-right-from-square" />
-                    </a>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </DisplayField>
         )}

@@ -35,6 +35,7 @@ export const recordingFilterFn = (item: Recording, filters: RecordingFilters): b
         item.date,
         ...(item.files || []).map((f) => f.name),
         ...(item.links || []).map((l) => l.title),
+        ...(item.youtubeTimestamps || []).flatMap((t) => [t.title, t.comment || ""]),
       ]
         .filter(Boolean)
         .join(" ")

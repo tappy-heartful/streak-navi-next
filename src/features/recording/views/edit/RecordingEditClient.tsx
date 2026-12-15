@@ -8,10 +8,18 @@ import { FormField } from "@/src/components/Form/FormField";
 import { useAppForm } from "@/src/hooks/useAppForm";
 import { useAuth } from "@/src/contexts/AuthContext";
 import { rules } from "@/src/lib/validation";
-import { Recording, RecordingCategory, RecordingFile, RecordingLink } from "@/src/lib/firestore/types";
+import {
+  Recording,
+  RecordingCategory,
+  RecordingFile,
+  RecordingLink,
+  RecordingTimestamp,
+} from "@/src/lib/firestore/types";
 import { saveRecording } from "@/src/features/recording/api/recording-client-service";
 import { RecordingFileUpload } from "@/src/features/recording/components/RecordingFileUpload";
+import { RecordingTimestampsEditor } from "@/src/features/recording/components/RecordingTimestampsEditor";
 import { extractSafeYouTubeId } from "@/src/features/recording/lib/recording-search-engine";
+import { parseTimestampToSeconds } from "@/src/features/recording/lib/timestamp-utils";
 import { format, showDialog } from "@/src/lib/functions";
 import styles from "./RecordingEdit.module.css";
 
@@ -19,6 +27,7 @@ type EventOption = {
   id: string;
   title: string;
   date: string;
+  songTitles?: string[];
 };
 
 type Props = {
@@ -45,6 +54,9 @@ export function RecordingEditClient({ mode, recordingId, initialRecording, event
     initialRecording?.youtubeUrls && initialRecording.youtubeUrls.length > 0
       ? initialRecording.youtubeUrls
       : [""]
+  );
+  const [youtubeTimestamps, setYoutubeTimestamps] = useState<RecordingTimestamp[]>(
+    initialRecording?.youtubeTimestamps || []
   );
   const [links, setLinks] = useState<RecordingLink[]>(
     initialRecording?.links && initialRecording.links.length > 0
@@ -135,6 +147,20 @@ export function RecordingEditClient({ mode, recordingId, initialRecording, event
       }
     }
 
+    const filledTimestamps = youtubeTimestamps.filter(
+      (t) => t.time.trim().length > 0 || t.title.trim().length > 0 || (t.comment || "").trim().length > 0
+    );
+    for (const ts of filledTimestamps) {
+      if (parseTimestampToSeconds(ts.time) === null) {
+        setSourceError(`タイムスタンプの時刻形式が正しくありません: "${ts.time || "(未入力)"}"（例: 05:12 または 1:05:20）`);
+        return { ...baseErrors, description: "タイムスタンプの時刻を確認してください" };
+      }
+      if (!ts.title.trim()) {
+        setSourceError(`タイムスタンプ（${ts.time}）の曲名・見出しを入力してください。`);
+        return { ...baseErrors, description: "タイムスタンプの見出しを確認してください" };
+      }
+    }
+
     const filledLinks = links
       .map((l) => ({ title: l.title.trim(), url: l.url.trim() }))
       .filter((l) => l.url.length > 0 || l.title.length > 0);
@@ -177,6 +203,7 @@ export function RecordingEditClient({ mode, recordingId, initialRecording, event
         eventTitle: selectedEvent ? `${selectedEvent.date ? selectedEvent.date + " " : ""}${selectedEvent.title}` : "",
         description: data.description,
         youtubeUrls: youtubeUrls.map((u) => u.trim()).filter(Boolean),
+        youtubeTimestamps,
         links: links
           .map((l) => ({ title: l.title.trim(), url: l.url.trim() }))
           .filter((l) => l.url.length > 0),
@@ -344,6 +371,19 @@ export function RecordingEditClient({ mode, recordingId, initialRecording, event
                 );
               })}
             </div>
+
+            <RecordingTimestampsEditor
+              timestamps={youtubeTimestamps}
+              onChange={(next) => {
+                setSourceError("");
+                setYoutubeTimestamps(next);
+              }}
+              youtubeUrls={youtubeUrls}
+              recordingTitle={form.formData.title}
+              setlistSongs={
+                events.find((e) => e.id === form.formData.eventId)?.songTitles || []
+              }
+            />
           </div>
 
           {/* 3. 外部リンク */}
