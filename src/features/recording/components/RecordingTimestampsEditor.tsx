@@ -161,20 +161,52 @@ export function RecordingTimestampsEditor({
     }
   };
 
-  const handleCopyExternalPrompt = async () => {
+  const handleCopyExternalPrompt = async (openGeminiApp = false) => {
+    const primaryYoutubeUrl = validYoutubeUrls[safeVideoIndex] || validYoutubeUrls[0] || "";
     const prompt = buildExternalAiPrompt({
       title: recordingTitle,
+      youtubeUrl: primaryYoutubeUrl,
       setlistSongs,
       transcript: transcriptText,
     });
     try {
       await navigator.clipboard.writeText(prompt);
       setAiError("");
-      setAiStatus(
-        "外部AI用プロンプトをコピーしました！Gemini や ChatGPT に貼り付けて出力された結果を「テキスト一括取り込み」タブに貼ってください。"
-      );
+      if (openGeminiApp) {
+        window.open("https://gemini.google.com/app", "_blank", "noopener,noreferrer");
+        setAiStatus(
+          "プロンプトをコピーして Gemini を開きました！貼り付けて生成された結果をコピーし、「クリップボードから一括取り込み」を押してください。"
+        );
+      } else {
+        setAiStatus(
+          "外部AI用プロンプトをコピーしました！Gemini や ChatGPT に貼り付けて出力された結果を「クリップボードから一括取り込み」または「一括取り込み」タブから反映できます。"
+        );
+      }
     } catch {
       setAiError("クリップボードへのコピーに失敗しました。ブラウザの権限をご確認ください。");
+    }
+  };
+
+  const handleImportFromClipboard = async () => {
+    setAiError("");
+    setAiStatus("");
+    try {
+      const text = await navigator.clipboard.readText();
+      const parsed = parseTimestampsFromText(text, safeVideoIndex);
+      if (parsed.length === 0) {
+        setActiveTab("paste");
+        setBulkText(text || "");
+        setAiError(
+          "クリップボードからタイムスタンプ行を自動検出できませんでした。下の「一括取り込み」欄で内容を確認・貼り付けしてください。"
+        );
+        return;
+      }
+      await applyGeneratedTimestamps(parsed, "クリップボード（Gemini出力）");
+    } catch {
+      setActiveTab("paste");
+      setAiError(
+        "ブラウザ設定によりクリップボードの自動読み取りが許可されませんでした。「一括取り込み」欄へ手動で貼り付けて取り込んでください。"
+      );
     }
   };
 
@@ -402,15 +434,56 @@ export function RecordingTimestampsEditor({
                   disabled={isGenerating}
                 >
                   <i className={isGenerating ? "fa-solid fa-spinner fa-spin" : "fa-solid fa-sparkles"} />
-                  {isGenerating ? "Gemini AIで解析中..." : "Gemini AIで自動生成"}
+                  {isGenerating ? "Gemini APIで解析中..." : "アプリ内でAI自動生成（Gemini API）"}
                 </button>
                 <button
                   type="button"
                   className={styles.secondaryActionBtn}
-                  onClick={handleCopyExternalPrompt}
+                  onClick={() => handleCopyExternalPrompt(false)}
                 >
-                  <i className="fa-regular fa-copy" /> 外部AI用プロンプトをコピー
+                  <i className="fa-regular fa-copy" /> プロンプトのみコピー
                 </button>
+              </div>
+
+              {/* Google AI Pro（Gemini Webアプリ / NotebookLM）連携 */}
+              <div className={styles.geminiProBox}>
+                <div className={styles.geminiProHeader}>
+                  <span className={styles.geminiProTitle}>
+                    <i className="fa-solid fa-gem" /> Google AI Pro（Gemini アプリ）連携
+                  </span>
+                  <span className={styles.geminiProBadge}>追加API課金なし・高性能モデル</span>
+                </div>
+                <p className={styles.geminiProDesc}>
+                  契約中の Google AI Pro（Gemini 2.5 Pro）で高精度に生成できます。①プロンプトをコピーしてGeminiを開く → ②貼り付けて結果をコピー → ③下のボタン1タップで自動反映！
+                </p>
+                <div className={styles.geminiProActions}>
+                  <button
+                    type="button"
+                    className={styles.geminiOpenBtn}
+                    onClick={() => handleCopyExternalPrompt(true)}
+                  >
+                    <i className="fa-solid fa-arrow-up-right-from-square" />
+                    プロンプトをコピーして Gemini を開く
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.clipboardImportBtn}
+                    onClick={handleImportFromClipboard}
+                  >
+                    <i className="fa-solid fa-clipboard-check" />
+                    クリップボードから一括取り込み
+                  </button>
+                </div>
+                <div>
+                  <a
+                    href="https://notebooklm.google.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={styles.notebookLmLink}
+                  >
+                    <i className="fa-solid fa-book-open" /> NotebookLM を開く（長尺動画・複数資料のまとめ向け）
+                  </a>
+                </div>
               </div>
             </div>
           )}

@@ -232,10 +232,11 @@ export function formatForYouTubeDescription(
 }
 
 /**
- * 外部の ChatGPT / Gemini 等へコピペして使えるプロンプトを生成する（APIキー未設定時や手動利用向け）
+ * Google AI Pro（Gemini アプリ / NotebookLM）や ChatGPT へコピペして使えるプロンプトを生成する
  */
 export function buildExternalAiPrompt(params: {
   title?: string;
+  youtubeUrl?: string;
   setlistSongs?: string[];
   transcript?: string;
 }): string {
@@ -245,11 +246,21 @@ export function buildExternalAiPrompt(params: {
       : "";
 
   const normalizedTranscript = params.transcript ? normalizeTranscriptText(params.transcript) : "";
+  const urlBlock = params.youtubeUrl?.trim()
+    ? `【対象YouTube動画】\n${params.youtubeUrl.trim()}\n\n`
+    : "";
+
+  const sourceBlock = normalizedTranscript
+    ? `【文字起こしデータ】\n${normalizedTranscript}`
+    : params.youtubeUrl?.trim()
+    ? `【解析対象】\n上記のYouTube動画（音声・字幕・内容）をもとにタイムスタンプを作成してください。\n※限定公開などで動画を直接読み込めない場合は、この下にYouTubeの「文字起こし」を追記してください。`
+    : `【文字起こしデータ】\n（ここにYouTubeの文字起こしを貼り付けてください）`;
 
   return (
     `あなたはビッグバンド（ジャズオーケストラ）の練習記録アシスタントです。\n` +
-    `以下の練習動画の文字起こしデータから、メンバーが見返しやすい「YouTubeチャプター用タイムスタンプ」を作成してください。\n\n` +
+    `以下の練習動画から、メンバーが見返しやすい「YouTubeチャプター用タイムスタンプ」を作成してください。\n\n` +
     (params.title ? `【動画タイトル】\n${params.title}\n\n` : "") +
+    urlBlock +
     setlistBlock +
     `【出力ルール】\n` +
     `1. 1行につき「mm:ss 項目名｜コメント要約」の形式で出力してください（1時間以上は h:mm:ss）。\n` +
@@ -261,8 +272,7 @@ export function buildExternalAiPrompt(params: {
     `00:00 [その他] 開始・チューニング\n` +
     `05:12 [曲] Sing, Sing, Sing｜全体通し（テンポ確認）\n` +
     `11:40 [コメント] Sing, Sing, Sing｜Tp・Saxのバランス調整、Dセクションのアウフタクトを揃える\n\n` +
-    `【文字起こしデータ】\n` +
-    (normalizedTranscript || "（ここにYouTubeの文字起こしを貼り付けてください）")
+    sourceBlock
   );
 }
 

@@ -71,17 +71,25 @@ describe("timestamp-utils（YouTubeタイムスタンプ・字幕処理）", () 
     );
   });
 
-  it("外部AI用プロンプトにセットリスト曲名と正規化済み文字起こしが含まれる", () => {
-    const prompt = buildExternalAiPrompt({
+  it("外部AI用プロンプトにYouTube URL・セットリスト曲名・正規化済み文字起こしが含まれる", () => {
+    const promptWithTranscript = buildExternalAiPrompt({
       title: "第5回リハ 全体録画",
+      youtubeUrl: "https://www.youtube.com/live/dQw4w9WgXcQ",
       setlistSongs: ["Sing, Sing, Sing", "Caravan"],
       transcript: "05:12\nキャラバンやります",
     });
 
-    expect(prompt).toContain("第5回リハ 全体録画");
-    expect(prompt).toContain("- Sing, Sing, Sing");
-    expect(prompt).toContain("- Caravan");
-    expect(prompt).toContain("[05:12] キャラバンやります");
+    expect(promptWithTranscript).toContain("第5回リハ 全体録画");
+    expect(promptWithTranscript).toContain("https://www.youtube.com/live/dQw4w9WgXcQ");
+    expect(promptWithTranscript).toContain("- Sing, Sing, Sing");
+    expect(promptWithTranscript).toContain("- Caravan");
+    expect(promptWithTranscript).toContain("[05:12] キャラバンやります");
+
+    const promptUrlOnly = buildExternalAiPrompt({
+      youtubeUrl: "https://www.youtube.com/live/dQw4w9WgXcQ",
+      setlistSongs: ["Caravan"],
+    });
+    expect(promptUrlOnly).toContain("上記のYouTube動画（音声・字幕・内容）をもとにタイムスタンプを作成");
   });
 
   it("YouTubeライブURLを認識し、タイムスタンプの曲名・コメントでも録音検索にヒットする", () => {

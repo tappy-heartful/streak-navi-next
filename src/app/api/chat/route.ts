@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import Groq from "groq-sdk";
 import { adminAuth } from "@/src/lib/firebase-admin";
+import { format } from "@/src/lib/functions";
 
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
 
 const PROJECT_ID = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
 const FS_BASE = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
@@ -123,12 +123,12 @@ async function verifyUser(req: NextRequest): Promise<{ uid: string; idToken: str
 // ── fetchContext ──
 
 async function fetchContext(uid: string, idToken: string): Promise<string> {
-  const todayStr = new Date().toISOString().split("T")[0].replace(/-/g, ".");
+  const todayStr = format(new Date(), "yyyy.MM.dd");
 
   const [
     eventsResult, votesResult, callsResult,
     scoresResult, studiosResult, livesResult,
-    usersResult, ownExpenseResult,
+    usersResult, ownExpenseResult, recordingsResult,
   ] = await Promise.all([
     queryCollection("events", idToken, { field: "date", op: "GREATER_THAN_OR_EQUAL", value: todayStr }, "date", "ASCENDING", 5),
     queryCollection("votes",  idToken, { field: "acceptEndDate", op: "GREATER_THAN_OR_EQUAL", value: todayStr }, "acceptEndDate", "ASCENDING", 5),
@@ -138,6 +138,7 @@ async function fetchContext(uid: string, idToken: string): Promise<string> {
     getCollection("lives",    idToken, 3),
     getCollection("users",    idToken, 50),
     queryCollection("expenseApplies", idToken, { field: "uid", op: "EQUAL", value: uid }, "createdAt", "DESCENDING", 5),
+    getCollection("recordings", idToken, 10),
   ]);
 
   const myUser = usersResult.docs.find(u => u.id === uid);
@@ -186,6 +187,30 @@ async function fetchContext(uid: string, idToken: string): Promise<string> {
     `・[ID:${d.id}] ${d.name}（¥${d.amount} ${d.date} ${{ pending: "審査待ち", approved: "承認済", returned: "差し戻し" }[d.status as string] || d.status}）`
   );
 
+  const sortedRecordings = [...recordingsResult.docs].sort((a, b) =>
+    String(b.date || "").localeCompare(String(a.date || ""))
+  );
+  const recordings = recordingsResult.denied
+    ? "（この情報にアクセスする権限がありません）"
+    : sortedRecordings
+        .slice(0, 6)
+        .map(d => {
+          const tsList = Array.isArray(d.youtubeTimestamps)
+            ? (d.youtubeTimestamps as Record<string, unknown>[])
+                .slice(0, 12)
+                .map(t => {
+                  const time = String(t.time || "");
+                  const title = String(t.title || "");
+                  const comment = String(t.comment || "");
+                  return `${time} ${title}${comment ? `（${comment}）` : ""}`;
+                })
+                .filter(Boolean)
+            : [];
+          const tsPart = tsList.length > 0 ? `\n  タイムスタンプ: ${tsList.join(" / ")}` : "";
+          return `・[ID:${d.id}] ${d.title}（${d.date || "日付未設定"}）${d.eventTitle ? ` 関連:${d.eventTitle}` : ""}${tsPart}`;
+        })
+        .join("\n") || "なし";
+
   return `
 【今日の日付】${todayStr}
 【あなたの名前】${userName}
@@ -198,6 +223,9 @@ ${votes}
 
 【曲募集（受付中）】
 ${calls}
+
+【録音・録画アーカイブ（最新・タイムスタンプ＆指導コメント）】
+${recordings}
 
 【ライブ情報】
 ${lives}
@@ -255,11 +283,13 @@ export async function POST(req: NextRequest) {
 - ライブ詳細: /live/confirm?liveId={id}
 - スタジオ詳細: /studio/confirm?studioId={id}
 - 楽譜詳細: /score/confirm?scoreId={id}
+- 録音・録画詳細: /recording/confirm?recordingId={id}
 - 経費申請詳細: /expense-apply/confirm?expenseId={id}
 - イベント一覧: /event
 - 投票一覧: /vote
 - 曲募集一覧: /call
 - 楽譜一覧: /score
+- 録音・録画一覧: /recording
 - 経費申請一覧: /expense-apply
 
 情報を回答する際は、末尾に [ページを開く](/path?key=value) の形式でリンクを付けてください。リンクはURLのみ（絶対パスなし、/から始まる形式）にしてください。
@@ -278,21 +308,62 @@ ${context}`;
       }
     }
 
-    const groqMessages: Groq.Chat.ChatCompletionMessageParam[] = [
-      { role: "system", content: systemInstruction },
+    const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+    if (!apiKey) {
+      return NextResponse.json(
+        { error: "GEMINI_API_KEY が未設定のためAIコンシェルジュを利用できません。" },
+        { status: 503 }
+      );
+    }
+
+    const model = (process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
+    const geminiContents = [
       ...validHistory.map(h => ({
-        role: h.role === "model" ? "assistant" as const : "user" as const,
-        content: h.parts[0]?.text ?? "",
+        role: h.role,
+        parts: [{ text: h.parts[0]?.text ?? "" }],
       })),
-      { role: "user", content: message },
+      { role: "user", parts: [{ text: message }] },
     ];
 
-    const result = await groq.chat.completions.create({
-      model: "llama-3.3-70b-versatile",
-      messages: groqMessages,
-      max_tokens: 1024,
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      model
+    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+    const geminiRes = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        contents: geminiContents,
+        generationConfig: {
+          maxOutputTokens: 1024,
+          temperature: 0.4,
+        },
+      }),
     });
-    return NextResponse.json({ reply: result.choices[0]?.message?.content ?? "" });
+
+    if (!geminiRes.ok) {
+      const errText = await geminiRes.text();
+      console.error(`[chat] Gemini API error (${geminiRes.status}):`, errText);
+      if (geminiRes.status === 429) {
+        return NextResponse.json(
+          { error: "AIの利用上限に達しました。少し時間をおいて再度お試しください。" },
+          { status: 429 }
+        );
+      }
+      return NextResponse.json(
+        { error: "AIの応答取得に失敗しました。少し時間をおいて再度お試しください。" },
+        { status: 502 }
+      );
+    }
+
+    const geminiJson = (await geminiRes.json()) as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string }> };
+      }>;
+    };
+    const reply = geminiJson.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+    return NextResponse.json({ reply });
 
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);

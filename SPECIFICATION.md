@@ -19,7 +19,7 @@
 | **BaaS / Database**    | Cloud Firestore / Firebase Storage / Firebase Authentication | `^12.8.0`                                                                             |
 | **Server Admin**       | Firebase Admin SDK                                           | `^13.6.1` (サーバーサイド専用)                                                        |
 | **外部連携 (LINE)**    | LINE Login API v2.1 / LINE Messaging API                     | Pushメッセージ chunk送信、OAuth State管理                                             |
-| **AI / LLM**           | Groq SDK (`groq-sdk`)                                        | `^1.1.2` (超高速推論AIコンシェルジュ)                                                 |
+| **AI / LLM**           | Google Gemini API (`GEMINI_API_KEY`)                         | REST API（デフォルト `gemini-2.5-flash`、AIコンシェルジュ＆録音タイムスタンプ生成）   |
 | **QR / スキャン**      | `jsqr` / `qrcode.react`                                      | カメラ動的ロードによるQR受付 / 予約QR生成                                             |
 | **PWA**                | Service Worker / Web App Manifest                            | `/sw.js` + `manifest.ts` (スタンドアロン起動)                                         |
 | **Styling**            | CSS Modules + Tailwind CSS v4                                | `*.module.css` 必須運用、`@tailwindcss/postcss`                                       |
@@ -370,7 +370,7 @@ Streak Navi では、モジュールごとの細やかな権限分離（Role-Bas
 - **目的**: バンドの活動ルール、スケジュール、過去の楽譜、清算状況などをメンバーが自然言語で問い合わせできるAIアシスタント。
 - **セキュリティ & 技術設計**:
   - **RLS (Row Level Security) 尊重 REST API**: Firebase Admin SDK ではなく、クライアントから渡された Firebase Auth IDトークンを用いて Firestore REST API を経由。ユーザー本人に閲覧権限がある情報のみをコンテキストに注入。
-  - **Groq SDK 超高速推論**: 瞬時のレスポンス生成。
+  - **Google Gemini API (`GEMINI_API_KEY`)**: Groq を撤廃し、Google Gemini API（デフォルト `gemini-2.5-flash`）へ完全移行。イベント・投票・曲募集・楽譜・経費履歴に加え、**録音・録画アーカイブ（`recordings` および `youtubeTimestamps` の曲名・指導コメント）**もRLS準拠でコンテキストに注入。
   - **内部リンクのカード化**: 回答文内のマークダウンリンク（`[ラベル](/path)`）を検出し、アプリ内の `<Link>` カードとしてレンダリング。
 
 ### 3.17. 今日の一曲 (`/blue-note`) & メディア (`/media`)
@@ -417,7 +417,7 @@ Streak Navi では、モジュールごとの細やかな権限分離（Role-Bas
     - **ファイルアップロード (`RecordingFileUpload`)**: Firebase Storage（`recordings/files/`）へ音声（MP3, M4A, WAV 等）や動画（MP4, MOV 等）を直接アップロード可能（1ファイル最大200MB、複数選択・ドラッグ＆ドロップ対応、`uploadBytesResumable` によるリアルタイム進捗バー表示）。
     - **YouTube URL 登録 & タイムスタンプ（チャプター）機能**: 複数本の YouTube 動画URL（ライブ配信 `/live/` URL含む）とタイムスタンプ（`youtubeTimestamps`: 時刻・種別[曲/コメント/その他]・見出し・指導コメント要約）を登録可能。
       - **AI自動生成 (`/api/recording/generate-timestamps`)**: Groq を使用せず **Google Gemini API (`GEMINI_API_KEY`, デフォルト `gemini-2.5-flash`)** を利用し、YouTube文字起こし・字幕ファイル（`.srt`/`.vtt`/`.txt`）またはURLベストエフォート字幕取得から「何時から何の曲か」＋「指導コメント要約」を自動抽出。関連イベントの**セットリスト曲名**を自動連携して英語曲名の誤変換を補正。
-      - **外部AIプロンプトコピー & テキスト一括取り込み**: APIキー未設定時や手動調整向けに、セットリスト込みの外部AI用プロンプトをワンクリックコピー＆出力結果を一括パース可能。
+      - **Google AI Pro（Gemini アプリ / NotebookLM）連携 & 一括取り込み**: 「プロンプトをコピーして Gemini を開く」ボタン（YouTube URL＋セットリスト＋文字起こし込み）と「クリップボードから一括取り込み」ボタン、NotebookLM 導線を備え、契約中の Google AI Pro（Gemini 2.5 Pro）を追加API課金なしでそのまま活用可能。
       - **練習中リアルタイム打刻**: 配信開始からの経過タイマーとセットリスト曲チップによる1タップ打刻に対応。
       - **YouTube概要欄用チャプターコピー & アプリ内頭出し再生**: 確認画面（`/recording/confirm`）および編集画面からYouTube概要欄形式をワンクリックコピーでき、確認画面ではタイムスタンプをタップするだけで埋め込みYouTubeプレイヤーが指定秒数から即座に頭出し再生（曲/コメントの種別フィルタ・一覧検索にも対応）。
     - **外部リンク登録**: Google Drive や Dropbox、ギガファイル便などの外部リンクをタイトル付きで複数登録可能。

@@ -256,6 +256,105 @@
   cursor: not-allowed;
 }
 
+.geminiProBox {
+  background: linear-gradient(135deg, #eef2ff 0%, #f0f9ff 100%);
+  border: 1px solid #c7d2fe;
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.geminiProHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.geminiProTitle {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #3730a3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.geminiProBadge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #1d4ed8;
+  background: #dbeafe;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.geminiProDesc {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #334155;
+  line-height: 1.45;
+}
+
+.geminiProActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.geminiOpenBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: none;
+  background: linear-gradient(135deg, #4f46e5, #2563eb);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex: 1 1 200px;
+}
+
+.geminiOpenBtn:hover {
+  opacity: 0.94;
+}
+
+.clipboardImportBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid #818cf8;
+  background: #ffffff;
+  color: #3730a3;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex: 1 1 180px;
+}
+
+.clipboardImportBtn:hover {
+  background: #eef2ff;
+}
+
+.notebookLmLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #4338ca;
+  text-decoration: underline;
+}
+
 .errorBox {
   background: #fef2f2;
   border: 1px solid #fecaca;
