@@ -2,6 +2,7 @@ import "server-only";
 import { adminDb } from "@/src/lib/firebase-admin";
 import { sendLinePushMessage, sendLineGroupMessage } from "@/src/lib/line";
 import { calculateBalanceAccounting, getSeasonPeriod } from "@/src/features/accounting/lib/accounting-calculator";
+import { getApprovedExpensesServer, getIncomesServer } from "@/src/features/accounting/api/accounting-service";
 import { getJSTDate, format } from "@/src/lib/functions";
 import { AccountingSeason, AccountingSeasonKey, AppSettings, User } from "@/src/lib/firestore/types";
 import { getAppSettingsServer } from "@/src/features/app-settings/api/app-settings-server-actions";
@@ -18,6 +19,10 @@ import {
   findUnansweredUserIds,
   getAcceptanceReminderMatch,
 } from "@/src/features/cron/lib/reminder-builder";
+import {
+  formatAccountingSeasonDisplayName,
+  shouldRemindAccountingSeason,
+} from "@/src/features/cron/lib/accounting-reminder";
 import {
   ATTENDING_STATUS_ID,
   extractAttendingUserIds,
@@ -1041,36 +1046,25 @@ async function execAccountingRemindNotification(
   let sentCount = 0;
 
   for (const doc of seasonsSnap.docs) {
-    const s = doc.data() as AccountingSeason;
+    const s = { ...doc.data(), id: doc.id } as AccountingSeason;
     const period = getSeasonPeriod(s.year, s.seasonKey);
-    const endDateStr = s.endDate || period?.end;
-    if (!endDateStr || !period) continue;
+    if (!period) continue;
 
-    const diffDays = diffDaysBetween(todayStr, endDateStr);
-
-    // 終了日を過ぎており、アプリ設定のN日ごとのサイクル または isForce
-    if (!isForce && (diffDays <= 0 || intervalDays <= 0 || diffDays % intervalDays !== 0)) {
+    // 直前終了シーズン（未完了）かつ終了日からN日ごとのサイクルのみ対象
+    if (!shouldRemindAccountingSeason(s, todayStr, intervalDays, isForce)) {
       continue;
     }
 
     const memberIds = s.memberIds || [];
     if (memberIds.length === 0) continue;
 
-    // 経費・収入の取得
-    const [expensesSnap, incomesSnap] = await Promise.all([
-      adminDb.collection("expenseApplies")
-        .where("status", "==", "approved")
-        .where("date", ">=", period.start)
-        .where("date", "<=", period.end)
-        .get(),
-      adminDb.collection("incomes")
-        .where("date", ">=", period.start)
-        .where("date", "<=", period.end)
-        .get(),
-    ]);
+    const seasonDisplayName = formatAccountingSeasonDisplayName(s);
 
-    const expenses = expensesSnap.docs.map(d => d.data() as any);
-    const incomes = incomesSnap.docs.map(d => d.data() as any);
+    // 経費・収入の取得（バランス会計UIと完全同一ロジック：isIncome付与＆複合インデックス不要）
+    const [expenses, incomes] = await Promise.all([
+      getApprovedExpensesServer(period.start, period.end),
+      getIncomesServer(period.start, period.end),
+    ]);
 
     // ★共通ロジックで計算！
     const { memberCalculations } = calculateBalanceAccounting(memberIds, expenses, incomes);
@@ -1101,7 +1095,7 @@ async function execAccountingRemindNotification(
         const paypayDisplay = managerPaypayId ? ` (PayPay ID: ${managerPaypayId})` : "";
         const message = `お疲れ様です！Streak Navi コンシェルジュです🍀\n\n` +
           `【バランス会計・お支払いのお願い】\n` +
-          `「${s.name}」の未払い分（未清算）がございます。⚠️\n` +
+          `「${seasonDisplayName}」の未払い分（未清算）がございます。⚠️\n` +
           `金額をご確認のうえ、送金担当者への送金をお願いいたします。🙇‍♂️\n\n` +
           `■ お支払い金額: ¥${calc.settlementAmount.toLocaleString()}\n` +
           `■ 送金担当者: ${managerName} さん${paypayDisplay}\n\n` +
@@ -1114,7 +1108,7 @@ async function execAccountingRemindNotification(
           {
             sourceCollection: "accountingSeasons",
             sourceDocId: s.id,
-            title: `${s.name} 精算リマインド`,
+            title: `${seasonDisplayName} 精算リマインド`,
             notificationType: "accounting",
             recipientUid: uid,
             recipientName: userMap[uid]?.displayName || "メンバー",
@@ -1144,7 +1138,7 @@ async function execAccountingRemindNotification(
 
         const managerMessage = `お疲れ様です！Streak Navi コンシェルジュです🍀\n\n` +
           `【バランス会計・受取証跡アップロードのお願い】\n` +
-          `「${s.name}」について、送金完了後の受取証明（スクショ）が未提出のメンバーがいます。\n` +
+          `「${seasonDisplayName}」について、送金完了後の受取証明（スクショ）が未提出のメンバーがいます。\n` +
           `（対象: ${receiverNames}${etcText}）\n\n` +
           `以下の画面より送金状況をご確認のうえ、送金およびスクショのアップロードをお願いいたします。🙇‍♂️\n\n` +
           `▼ バランス会計確認・スクショアップロードはこちら\n` +
@@ -1156,7 +1150,7 @@ async function execAccountingRemindNotification(
           {
             sourceCollection: "accountingSeasons",
             sourceDocId: s.id,
-            title: `${s.name} 受取証跡アップロードお願い`,
+            title: `${seasonDisplayName} 受取証跡アップロードお願い`,
             notificationType: "accounting",
             recipientUid: s.managerId,
             recipientName: managerName,

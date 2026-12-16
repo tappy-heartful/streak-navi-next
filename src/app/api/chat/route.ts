@@ -137,7 +137,7 @@ async function fetchContext(uid: string, idToken: string): Promise<string> {
     getCollection("studios",  idToken, 3),
     getCollection("lives",    idToken, 3),
     getCollection("users",    idToken, 50),
-    queryCollection("expenseApplies", idToken, { field: "uid", op: "EQUAL", value: uid }, "createdAt", "DESCENDING", 5),
+    queryCollection("expenseApplies", idToken, { field: "uid", op: "EQUAL", value: uid }, "date", "DESCENDING", 5),
     getCollection("recordings", idToken, 10),
   ]);
 

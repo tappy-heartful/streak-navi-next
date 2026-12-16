@@ -35,14 +35,20 @@ export async function notifyExpenseApply(expenseId: string, action: 'create' | '
     const doc = await adminDb.collection("expenseApplies").doc(expenseId).get();
 
     if (!doc.exists && action === 'delete') {
+      // 複合インデックス不要にするため originalId 単独クエリで取得してメモリ上で絞り込み・ソート
       const archSnap = await adminDb.collection("archives")
-        .where("originalCollection", "==", "expenseApplies")
         .where("originalId", "==", expenseId)
-        .orderBy("archivedAt", "desc")
-        .limit(1)
         .get();
-      if (!archSnap.empty) {
-        expenseData = archSnap.docs[0].data() as ExpenseApply;
+      const matched = archSnap.docs
+        .map(d => d.data() as ExpenseApply & { originalCollection?: string; archivedAt?: { toMillis?: () => number } | number })
+        .filter(d => d.originalCollection === "expenseApplies")
+        .sort((a, b) => {
+          const aMs = typeof a.archivedAt === "number" ? a.archivedAt : (a.archivedAt?.toMillis?.() ?? 0);
+          const bMs = typeof b.archivedAt === "number" ? b.archivedAt : (b.archivedAt?.toMillis?.() ?? 0);
+          return bMs - aMs;
+        });
+      if (matched.length > 0) {
+        expenseData = matched[0];
       }
     } else if (doc.exists) {
       expenseData = doc.data() as ExpenseApply;

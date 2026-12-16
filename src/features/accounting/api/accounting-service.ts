@@ -16,6 +16,7 @@ import {
   calculateBalanceAccounting,
   calculatePersonalBalance,
 } from "@/src/features/accounting/lib/accounting-calculator";
+import { dotDateToJstRangeMillis } from "@/src/features/cron/lib/accounting-reminder";
 
 /**
  * 会計設定を取得（24時間キャッシュ）
@@ -64,9 +65,9 @@ export async function getAccountingSeasonServer(year: number, seasonKey: Account
  * 現在のシーズン情報を取得
  */
 export async function getCurrentAccountingSeasonServer() {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1; // 1-12
+  const nowJst = utils.getJSTDate();
+  const year = nowJst.getUTCFullYear();
+  const month = nowJst.getUTCMonth() + 1; // 1-12
 
   let seasonKey: AccountingSeasonKey = "winter";
   if (month >= 4 && month <= 6) seasonKey = "spring";
@@ -77,11 +78,10 @@ export async function getCurrentAccountingSeasonServer() {
 }
 
 /**
- * 特定期間の承認済み経費を取得
+ * 特定期間の承認済み経費を取得（JST境界）
  */
 export async function getApprovedExpensesServer(startDate: string, endDate: string) {
-  const startMs = new Date(startDate.replace(/\./g, "/") + " 00:00:00").getTime();
-  const endMs = new Date(endDate.replace(/\./g, "/") + " 23:59:59.999").getTime();
+  const { startMs, endMs } = dotDateToJstRangeMillis(startDate, endDate);
 
   const startTimestamp = admin.firestore.Timestamp.fromMillis(startMs);
   const endTimestamp = admin.firestore.Timestamp.fromMillis(endMs);
@@ -110,11 +110,10 @@ export async function getApprovedExpensesServer(startDate: string, endDate: stri
 }
 
 /**
- * 特定期間の収入を取得
+ * 特定期間の収入を取得（JST境界）
  */
 export async function getIncomesServer(startDate: string, endDate: string) {
-  const startMs = new Date(startDate.replace(/\./g, "/") + " 00:00:00").getTime();
-  const endMs = new Date(endDate.replace(/\./g, "/") + " 23:59:59.999").getTime();
+  const { startMs, endMs } = dotDateToJstRangeMillis(startDate, endDate);
 
   const snap = await adminDb.collection("incomes")
     .where("createdAt", ">=", startMs)
@@ -207,9 +206,9 @@ async function calculateSeasonStatus(
  * 各シーズンに status ("active" | "waiting" | "completed") を付与
  */
 export async function getAccountingSeasonsServer(): Promise<AccountingSeasonWithStatus[]> {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1;
+  const nowJst = utils.getJSTDate();
+  const year = nowJst.getUTCFullYear();
+  const month = nowJst.getUTCMonth() + 1;
 
   let currentSeasonKey: AccountingSeasonKey = "winter";
   if (month >= 4 && month <= 6) currentSeasonKey = "spring";
@@ -314,9 +313,9 @@ async function calculateSeasonSummary(userId: string, season: AccountingSeason, 
  * ホーム画面表示用の個人精算サマリーを取得（最新の現行シーズン＋過去の未払いシーズン）
  */
 export async function getPersonalSettlementSummaryServer(userId: string) {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1;
+  const nowJst = utils.getJSTDate();
+  const year = nowJst.getUTCFullYear();
+  const month = nowJst.getUTCMonth() + 1;
 
   let currentSeasonKey: AccountingSeasonKey = "winter";
   if (month >= 4 && month <= 6) currentSeasonKey = "spring";
