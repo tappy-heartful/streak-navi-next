@@ -18,14 +18,19 @@ import {
   findUnansweredUserIds,
   getAcceptanceReminderMatch,
 } from "@/src/features/cron/lib/reminder-builder";
+import {
+  ATTENDING_STATUS_ID,
+  extractAttendingUserIds,
+  isSubmittedTravelSubsidyExpense,
+  shouldRemindEventTravelSubsidy,
+  TRAVEL_CATEGORY_ID,
+  TRAVEL_ITEM_ID,
+  TRAVEL_TYPE_ID,
+} from "@/src/features/cron/lib/travel-subsidy-reminder";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || "https://streak-navi.vercel.app";
 
-// 旅費・スタジオ代 定数ID
-const TRAVEL_TYPE_ID = "fiUBTSW4SEGBfQlcisGh";
-const TRAVEL_CATEGORY_ID = "A9cSS41gjVwsGNWhwbGw";
-const TRAVEL_ITEM_ID = "bMLkvqIclyWwVJl0qydm";
-
+// スタジオ代 定数ID（旅費補助IDは travel-subsidy-reminder.ts と共通利用）
 const STUDIO_TYPE_ID = "fiUBTSW4SEGBfQlcisGh";
 const STUDIO_CATEGORY_ID = "YgrT3vCEkoYC88ZDFeWo";
 const STUDIO_ITEM_ID = "CvkhOp2UV0chRO4dlbL8";
@@ -905,12 +910,9 @@ async function execPendingTravelSubsidyNotification(
   const eventsSnap = await adminDb.collection("events").get();
   const pastEvents = eventsSnap.docs
     .map(d => ({ id: d.id, ...d.data() } as any))
-    .filter(e => {
-      if (!e.date) return false;
-      const diffDays = diffDaysBetween(todayStr, e.date);
-      return isForce || (diffDays > 0 && intervalDays > 0 && diffDays % intervalDays === 0);
-    });
+    .filter(e => shouldRemindEventTravelSubsidy(e.date, todayStr, intervalDays, isForce));
 
+  log(`[旅費補助催促] 現行シーズン対象イベント候補: ${pastEvents.length}件`);
   if (pastEvents.length === 0) return 0;
 
   const [expensesSnap, usersSnap] = await Promise.all([
@@ -920,7 +922,7 @@ async function execPendingTravelSubsidyNotification(
 
   const travelExpenses = expensesSnap.docs
     .map(d => ({ id: d.id, ...d.data() } as any))
-    .filter(e => e.typeId === TRAVEL_TYPE_ID);
+    .filter(e => isSubmittedTravelSubsidyExpense(e));
 
   const userMap: Record<string, string> = {};
   usersSnap.docs.forEach(d => {
@@ -935,13 +937,23 @@ async function execPendingTravelSubsidyNotification(
     const dateParts = event.date.split(".");
     const dateStr = `${Number(dateParts[1])}/${Number(dateParts[2])}`;
 
-    // 出席回答の取得
+    // 出席回答の取得（attendanceStatuses マスタの出席ID = "1"）
     const answersSnap = await adminDb.collection("eventAttendanceAnswers")
       .where("eventId", "==", eventId)
-      .where("status", "==", "attending")
+      .where("status", "==", ATTENDING_STATUS_ID)
       .get();
 
-    const attendingUids = answersSnap.docs.map(d => d.data().uid).filter(Boolean);
+    const attendingUids = extractAttendingUserIds(
+      answersSnap.docs.map(d => ({
+        docId: d.id,
+        eventId: d.data().eventId,
+        uid: d.data().uid,
+        status: d.data().status,
+      })),
+      eventId
+    );
+
+    log(`[旅費補助催促] ${eventTitle} (${event.date}): 出席者 ${attendingUids.length}名`);
 
     for (const uid of attendingUids) {
       // 申請済みか確認
