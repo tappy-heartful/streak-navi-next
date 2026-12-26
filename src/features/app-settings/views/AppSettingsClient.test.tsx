@@ -160,5 +160,13 @@ describe("AppSettingsClient（アプリ設定画面：全LINE通知タイミン�
     fireEvent.click(screen.getByLabelText("会計シーズン清算案内のメッセージサンプルを見る"));
     const dialog3 = screen.getByRole("dialog");
     expect(dialog3.textContent).toContain("1月12日まで");
+    fireEvent.click(screen.getAllByRole("button", { name: "閉じる" })[0]);
+
+    // 4. 旅費補助未提出リマインドのサンプルに旅費補助URLと会場費（スタジオ代）経費申請の催促・URLが含まれる
+    fireEvent.click(screen.getByLabelText("旅費補助未提出リマインドのメッセージサンプルを見る"));
+    const dialog4 = screen.getByRole("dialog");
+    expect(dialog4.textContent).toContain("会場費（スタジオ代）を出してくださった方は、以下より会場費の経費申請もお願いいたします");
+    expect(dialog4.textContent).toContain("itemId=bMLkvqIclyWwVJl0qydm&eventId=sample-ev-1");
+    expect(dialog4.textContent).toContain("itemId=CvkhOp2UV0chRO4dlbL8&eventId=sample-ev-1");
   });
 });

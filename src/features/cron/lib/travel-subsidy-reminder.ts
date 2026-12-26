@@ -6,10 +6,15 @@ import { AccountingSeasonKey, getSeasonPeriod, SeasonPeriod } from "@/src/featur
  */
 export const ATTENDING_STATUS_ID = "1";
 
-/** 旅費補助の経費カテゴリID / 項目ID */
+/** 旅費補助の経費タイプID / カテゴリID / 項目ID */
 export const TRAVEL_TYPE_ID = "fiUBTSW4SEGBfQlcisGh";
 export const TRAVEL_CATEGORY_ID = "A9cSS41gjVwsGNWhwbGw";
 export const TRAVEL_ITEM_ID = "bMLkvqIclyWwVJl0qydm";
+
+/** 練習会場費（スタジオ代）の経費タイプID / カテゴリID / 項目ID */
+export const STUDIO_TYPE_ID = "fiUBTSW4SEGBfQlcisGh";
+export const STUDIO_CATEGORY_ID = "YgrT3vCEkoYC88ZDFeWo";
+export const STUDIO_ITEM_ID = "CvkhOp2UV0chRO4dlbL8";
 
 export interface TravelExpenseLike {
   eventId?: string;
@@ -113,4 +118,71 @@ export function extractAttendingUserIds(
     }
   }
   return Array.from(uids);
+}
+
+/**
+ * 対象イベントの旅費補助申請URLを構築する
+ */
+export function buildTravelSubsidyApplyUrl(baseUrl: string, eventId: string): string {
+  const normalizedBaseUrl = baseUrl.replace(/\/+$/, "");
+  return `${normalizedBaseUrl}/expense-apply/edit?mode=new&typeId=${TRAVEL_TYPE_ID}&categoryId=${TRAVEL_CATEGORY_ID}&itemId=${TRAVEL_ITEM_ID}&eventId=${eventId}`;
+}
+
+/**
+ * 対象イベントの練習会場費（スタジオ代）経費申請URLを構築する
+ */
+export function buildVenueFeeApplyUrl(baseUrl: string, eventId: string): string {
+  const normalizedBaseUrl = baseUrl.replace(/\/+$/, "");
+  return `${normalizedBaseUrl}/expense-apply/edit?mode=new&typeId=${STUDIO_TYPE_ID}&categoryId=${STUDIO_CATEGORY_ID}&itemId=${STUDIO_ITEM_ID}&eventId=${eventId}`;
+}
+
+/**
+ * 個人LINE向けの旅費補助未提出リマインド本文を生成する
+ * - 旅費補助の申請URLに加え、会場費（スタジオ代）立替者向けの経費申請催促とURLも併記する
+ */
+export function buildTravelSubsidyReminderMessage(params: {
+  eventId: string;
+  eventTitle: string;
+  dateStr: string;
+  baseUrl: string;
+  isLocationUnregistered: boolean;
+}): string {
+  const normalizedBaseUrl = params.baseUrl.replace(/\/+$/, "");
+  const travelUrl = buildTravelSubsidyApplyUrl(normalizedBaseUrl, params.eventId);
+  const venueFeeUrl = buildVenueFeeApplyUrl(normalizedBaseUrl, params.eventId);
+
+  if (params.isLocationUnregistered) {
+    return (
+      `お疲れ様です！Streak Navi コンシェルジュです🍀\n\n` +
+      `【登録情報（居住地）登録と旅費補助申請のお願い】\n` +
+      `先日のイベント「${params.eventTitle}」（${params.dateStr}）について出席と回答されていますが、旅費補助の申請が未提出です。⚠️\n\n` +
+      `現在、旅費補助額の計算に必要な「居住都道府県」または「市区町村」の情報が未登録となっております。\n` +
+      `まずは以下のプロフィール編集画面より、居住地をご登録ください🤲\n` +
+      `（※イベント開催市区町村と同じ在住の方は申請対象外となりますが、登録がない場合は自動判定ができないため、ご登録をお願いいたします）\n\n` +
+      `▼ 居住地（都道府県・市区町村）の登録はこちら\n` +
+      `${normalizedBaseUrl}/user/edit\n\n` +
+      `▼ 旅費補助申請はこちら\n` +
+      `${travelUrl}\n\n` +
+      `ーーーーーーーーーーーーーー\n\n` +
+      `なお、会場費（スタジオ代）を出してくださった方は、以下より会場費の経費申請もお願いいたします🤲\n\n` +
+      `▼ 会場費（スタジオ代）の経費申請はこちら\n` +
+      `${venueFeeUrl}`
+    );
+  }
+
+  return (
+    `お疲れ様です！Streak Navi コンシェルジュです🍀\n\n` +
+    `【旅費補助申請のリマインド】\n` +
+    `先日のイベント「${params.eventTitle}」（${params.dateStr}）について、出席と回答されていますが、旅費補助の申請が未提出のようです。⚠️\n\n` +
+    `※イベント開催場所（市区町村）に居住されている方は申請対象外となりますが、対象の方は以下のリンクよりお早めに申請をお願いいたします🤲\n\n` +
+    `▼ 旅費補助申請はこちら\n` +
+    `${travelUrl}\n\n` +
+    `ーーーーーーーーーーーーーー\n\n` +
+    `なお、会場費（スタジオ代）を出してくださった方は、以下より会場費の経費申請もお願いいたします🤲\n\n` +
+    `▼ 会場費（スタジオ代）の経費申請はこちら\n` +
+    `${venueFeeUrl}\n\n` +
+    `ーーーーーーーーーーーーーー\n\n` +
+    `▼ 登録情報（居住地）の確認・変更はこちら\n` +
+    `${normalizedBaseUrl}/user/edit`
+  );
 }

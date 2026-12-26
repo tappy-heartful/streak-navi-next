@@ -1,10 +1,16 @@
 import { describe, it, expect } from "vitest";
 import {
   ATTENDING_STATUS_ID,
+  buildTravelSubsidyApplyUrl,
+  buildTravelSubsidyReminderMessage,
+  buildVenueFeeApplyUrl,
   extractAttendingUserIds,
   getCurrentAccountingSeasonPeriod,
   isSubmittedTravelSubsidyExpense,
   shouldRemindEventTravelSubsidy,
+  STUDIO_CATEGORY_ID,
+  STUDIO_ITEM_ID,
+  STUDIO_TYPE_ID,
   TRAVEL_CATEGORY_ID,
   TRAVEL_ITEM_ID,
   TRAVEL_TYPE_ID,
@@ -94,5 +100,45 @@ describe("travel-subsidy-reminder（旅費補助未提出リマインド判定�
         status: "returned",
       })
     ).toBe(false);
+  });
+
+  it("旅費補助・会場費の申請URLが正しいマスタIDとイベントID付きで生成される", () => {
+    expect(buildTravelSubsidyApplyUrl("https://streak-navi.vercel.app/", "ev_123")).toBe(
+      `https://streak-navi.vercel.app/expense-apply/edit?mode=new&typeId=${TRAVEL_TYPE_ID}&categoryId=${TRAVEL_CATEGORY_ID}&itemId=${TRAVEL_ITEM_ID}&eventId=ev_123`
+    );
+    expect(buildVenueFeeApplyUrl("https://streak-navi.vercel.app/", "ev_123")).toBe(
+      `https://streak-navi.vercel.app/expense-apply/edit?mode=new&typeId=${STUDIO_TYPE_ID}&categoryId=${STUDIO_CATEGORY_ID}&itemId=${STUDIO_ITEM_ID}&eventId=ev_123`
+    );
+  });
+
+  it("旅費補助リマインド本文に旅費補助URLだけでなく会場費の催促文言と会場費経費申請URLも含まれる（居住地登録済／未登録の両方）", () => {
+    const expectedTravelUrl = buildTravelSubsidyApplyUrl("https://streak-navi.vercel.app", "ev_99");
+    const expectedVenueFeeUrl = buildVenueFeeApplyUrl("https://streak-navi.vercel.app", "ev_99");
+
+    const registeredMsg = buildTravelSubsidyReminderMessage({
+      eventId: "ev_99",
+      eventTitle: "冬ライブ練習",
+      dateStr: "12/20",
+      baseUrl: "https://streak-navi.vercel.app/",
+      isLocationUnregistered: false,
+    });
+    expect(registeredMsg).toContain("【旅費補助申請のリマインド】");
+    expect(registeredMsg).toContain(expectedTravelUrl);
+    expect(registeredMsg).toContain("会場費（スタジオ代）を出してくださった方は、以下より会場費の経費申請もお願いいたします");
+    expect(registeredMsg).toContain(expectedVenueFeeUrl);
+    expect(registeredMsg).toContain("https://streak-navi.vercel.app/user/edit");
+
+    const unregisteredMsg = buildTravelSubsidyReminderMessage({
+      eventId: "ev_99",
+      eventTitle: "冬ライブ練習",
+      dateStr: "12/20",
+      baseUrl: "https://streak-navi.vercel.app",
+      isLocationUnregistered: true,
+    });
+    expect(unregisteredMsg).toContain("【登録情報（居住地）登録と旅費補助申請のお願い】");
+    expect(unregisteredMsg).toContain(expectedTravelUrl);
+    expect(unregisteredMsg).toContain("会場費（スタジオ代）を出してくださった方は、以下より会場費の経費申請もお願いいたします");
+    expect(unregisteredMsg).toContain(expectedVenueFeeUrl);
+    expect(unregisteredMsg).toContain("https://streak-navi.vercel.app/user/edit");
   });
 });

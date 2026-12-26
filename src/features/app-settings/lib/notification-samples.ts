@@ -2,6 +2,11 @@ import { AppSettings } from "@/src/lib/firestore/types";
 import { buildWeeklyGroupLineNotification } from "@/src/features/home/lib/announcement-builder";
 import { buildAcceptanceReminderMessage } from "@/src/features/cron/lib/reminder-builder";
 import { buildAttendanceReplyText } from "@/src/features/cron/lib/line-attendance-card";
+import {
+  buildTravelSubsidyApplyUrl,
+  buildTravelSubsidyReminderMessage,
+  buildVenueFeeApplyUrl,
+} from "@/src/features/cron/lib/travel-subsidy-reminder";
 import { formatRemindDayLabel, getDayOfWeekLabel } from "./remind-days";
 
 export type SampleMessageKey =
@@ -151,11 +156,11 @@ export function buildNotificationSamplePreview(
               `※今回は東京都渋谷区在住の方は対象外です\n\n` +
               `⚠️シーズン内の旅費補助申請を忘れた場合、シーズン後のご自身への請求額が相対的に増えてしまいます。ご自身のため、お早めの申請をお願いします⚠️\n\n` +
               `▼ 今回の旅費補助申請はこちら\n` +
-              `${SAMPLE_BASE_URL}/expense-apply/edit?mode=new&eventId=sample-ev-1\n\n` +
+              `${buildTravelSubsidyApplyUrl(SAMPLE_BASE_URL, "sample-ev-1")}\n\n` +
               `ーーーーーーーーーーーーーー\n\n` +
               `なお、練習会場費（スタジオ代）などを立て替えてくださった方は、以下より申請をお願いいたします\n\n` +
               `▼ 練習会場費（スタジオ代）の申請はこちら\n` +
-              `${SAMPLE_BASE_URL}/expense-apply/edit?mode=new&eventId=sample-ev-1`,
+              `${buildVenueFeeApplyUrl(SAMPLE_BASE_URL, "sample-ev-1")}`,
           },
         ],
       };
@@ -358,16 +363,25 @@ export function buildNotificationSamplePreview(
         bubbles: [
           {
             kind: "text",
-            label: "居住地登録済み・未申請メンバー向け",
-            text:
-              `お疲れ様です！Streak Navi コンシェルジュです🍀\n\n` +
-              `【旅費補助申請のリマインド】\n` +
-              `先日のイベント「冬ライブ本番」（12/20）について、出席と回答されていますが、旅費補助の申請が未提出のようです。⚠️\n\n` +
-              `※イベント開催場所（市区町村）に居住されている方は申請対象外となりますが、対象の方は以下のリンクよりお早めに申請をお願いいたします🤲\n\n` +
-              `▼ 旅費補助申請はこちら\n` +
-              `${SAMPLE_BASE_URL}/expense-apply/edit?mode=new&eventId=sample-ev-1\n\n` +
-              `▼ 登録情報（居住地）の確認・変更はこちら\n` +
-              `${SAMPLE_BASE_URL}/user/edit`,
+            label: "① 居住地登録済み・未申請メンバー向け",
+            text: buildTravelSubsidyReminderMessage({
+              eventId: "sample-ev-1",
+              eventTitle: "冬ライブ本番",
+              dateStr: "12/20",
+              baseUrl: SAMPLE_BASE_URL,
+              isLocationUnregistered: false,
+            }),
+          },
+          {
+            kind: "text",
+            label: "② 居住地未登録・未申請メンバー向け",
+            text: buildTravelSubsidyReminderMessage({
+              eventId: "sample-ev-1",
+              eventTitle: "冬ライブ本番",
+              dateStr: "12/20",
+              baseUrl: SAMPLE_BASE_URL,
+              isLocationUnregistered: true,
+            }),
           },
         ],
       };

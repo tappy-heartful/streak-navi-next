@@ -25,20 +25,15 @@ import {
 } from "@/src/features/cron/lib/accounting-reminder";
 import {
   ATTENDING_STATUS_ID,
+  buildTravelSubsidyApplyUrl,
+  buildTravelSubsidyReminderMessage,
+  buildVenueFeeApplyUrl,
   extractAttendingUserIds,
   isSubmittedTravelSubsidyExpense,
   shouldRemindEventTravelSubsidy,
-  TRAVEL_CATEGORY_ID,
-  TRAVEL_ITEM_ID,
-  TRAVEL_TYPE_ID,
 } from "@/src/features/cron/lib/travel-subsidy-reminder";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || "https://streak-navi.vercel.app";
-
-// スタジオ代 定数ID（旅費補助IDは travel-subsidy-reminder.ts と共通利用）
-const STUDIO_TYPE_ID = "fiUBTSW4SEGBfQlcisGh";
-const STUDIO_CATEGORY_ID = "YgrT3vCEkoYC88ZDFeWo";
-const STUDIO_ITEM_ID = "CvkhOp2UV0chRO4dlbL8";
 
 /**
  * yyyy.MM.dd 文字列に指定日数を加減算して yyyy.MM.dd 文字列を返す
@@ -756,11 +751,11 @@ async function execYesterdayEventNotice(
       `案内が遅くなってしまいましたが、参加してくださった方は以下より旅費補助申請をお願いいたします${munLine}\n\n` +
       `⚠️シーズン内の旅費補助申請を忘れた場合、シーズン後のご自身への請求額が相対的に増えてしまいます。ご自身のため、お早めの申請をお願いします⚠️\n\n` +
       `▼ 今回の旅費補助申請はこちら\n` +
-      `${BASE_URL}/expense-apply/edit?mode=new&typeId=${TRAVEL_TYPE_ID}&categoryId=${TRAVEL_CATEGORY_ID}&itemId=${TRAVEL_ITEM_ID}&eventId=${eventId}\n\n` +
+      `${buildTravelSubsidyApplyUrl(BASE_URL, eventId)}\n\n` +
       `ーーーーーーーーーーーーーー\n\n` +
       `なお、練習会場費（スタジオ代）などを立て替えてくださった方は、以下より申請をお願いいたします\n\n` +
       `▼ 練習会場費（スタジオ代）の申請はこちら\n` +
-      `${BASE_URL}/expense-apply/edit?mode=new&typeId=${STUDIO_TYPE_ID}&categoryId=${STUDIO_CATEGORY_ID}&itemId=${STUDIO_ITEM_ID}&eventId=${eventId}\n\n` +
+      `${buildVenueFeeApplyUrl(BASE_URL, eventId)}\n\n` +
       `ーーーーーーーーーーーーーー\n\n` +
       `なお、「旅費補助額が設定されていません」のメッセージが出る場合、ユーザ情報編集画面より【居住都道府県 市区町村】を入力し、たぴまでご連絡ください🤲\n\n` +
       `▼ 居住都道府県、市区町村の登録はこちら\n` +
@@ -978,28 +973,13 @@ async function execPendingTravelSubsidyNotification(
       const lineUid = lineMsgDoc.data()?.lineUid;
       if (!lineUid) continue;
 
-      let message = "";
-      if (isLocationUnregistered) {
-        message = `お疲れ様です！Streak Navi コンシェルジュです🍀\n\n` +
-          `【登録情報（居住地）登録と旅費補助申請のお願い】\n` +
-          `先日のイベント「${eventTitle}」（${dateStr}）について出席と回答されていますが、旅費補助の申請が未提出です。⚠️\n\n` +
-          `現在、旅費補助額の計算に必要な「居住都道府県」または「市区町村」の情報が未登録となっております。\n` +
-          `まずは以下のプロフィール編集画面より、居住地をご登録ください🤲\n` +
-          `（※イベント開催市区町村と同じ在住の方は申請対象外となりますが、登録がない場合は自動判定ができないため、ご登録をお願いいたします）\n\n` +
-          `▼ 居住地（都道府県・市区町村）の登録はこちら\n` +
-          `${BASE_URL}/user/edit\n\n` +
-          `▼ 旅費補助申請はこちら\n` +
-          `${BASE_URL}/expense-apply/edit?mode=new&typeId=${TRAVEL_TYPE_ID}&categoryId=${TRAVEL_CATEGORY_ID}&itemId=${TRAVEL_ITEM_ID}&eventId=${eventId}`;
-      } else {
-        message = `お疲れ様です！Streak Navi コンシェルジュです🍀\n\n` +
-          `【旅費補助申請のリマインド】\n` +
-          `先日のイベント「${eventTitle}」（${dateStr}）について、出席と回答されていますが、旅費補助の申請が未提出のようです。⚠️\n\n` +
-          `※イベント開催場所（市区町村）に居住されている方は申請対象外となりますが、対象の方は以下のリンクよりお早めに申請をお願いいたします🤲\n\n` +
-          `▼ 旅費補助申請はこちら\n` +
-          `${BASE_URL}/expense-apply/edit?mode=new&typeId=${TRAVEL_TYPE_ID}&categoryId=${TRAVEL_CATEGORY_ID}&itemId=${TRAVEL_ITEM_ID}&eventId=${eventId}\n\n` +
-          `▼ 登録情報（居住地）の確認・変更はこちら\n` +
-          `${BASE_URL}/user/edit`;
-      }
+      const message = buildTravelSubsidyReminderMessage({
+        eventId,
+        eventTitle,
+        dateStr,
+        baseUrl: BASE_URL,
+        isLocationUnregistered,
+      });
 
       const messageId = await sendLinePushMessage(
         lineUid,
