@@ -506,6 +506,7 @@ Firestore のセキュリティルール（`firestore.rules`）に基づき、�
 
 - **タイムゾーン安全設計**:
   - クライアント端末のOS設定（海外時間等）やサーバーのUTC設定に左右されないよう、`getJSTDate`、`format`、`isInTerm`（受付期間判定）など、すべて `+09:00` オフセットを適用した JST 基準で処理。
+  - 共通フッター（`src/components/Footer.tsx`）のコピーライト年号（`© {year} Swing Streak Jazz Orchestra`）も `getJSTDate().getUTCFullYear()` により常に JST 基準の現在年を自動表示（年またぎ時の Hydration ズレ防止に `suppressHydrationWarning` と `useEffect` 同期を併用）。
 - **不要なプリフェッチの抑制**:
   - ドロワーメニューやフッター、一覧内のリンクには `prefetch={false}` を付与。App Router のデフォルトプリフェッチによる Firestore の不要な読み取り課金・クォータ枯渇を徹底防止。
 - **CSS Modules の徹底**:

@@ -2,25 +2,32 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { getSession, removeSession, globalLineDefaultImage } from "@/src/lib/functions";
+import { getSession, removeSession, globalLineDefaultImage, getJSTDate } from "@/src/lib/functions";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/src/contexts/AuthContext";
+
+const HIDDEN_FOOTER_PATHS = ["/login", "/callback", "/agreement", "/about"];
 
 export default function Footer() {
   const pathname = usePathname();
   const { userData } = useAuth(); // AuthContextから取得
 
-  // メニューを表示しないページ
-  if (["/login", "/callback", "/agreement", "/about"].includes(pathname)) return null;
-
   const [showOverlay, setShowOverlay] = useState(false);
   const [isAnimating, setIsAnimating] = useState(false);
+  const [currentYear, setCurrentYear] = useState<number>(() => getJSTDate().getUTCFullYear());
+
+  const isHidden = HIDDEN_FOOTER_PATHS.includes(pathname);
 
   // 表示用のデータ（Contextから優先的に取得）
   const displayName = userData?.displayName || "ゲスト";
   const pictureUrl = userData?.pictureUrl || globalLineDefaultImage;
 
   useEffect(() => {
+    setCurrentYear(getJSTDate().getUTCFullYear());
+  }, []);
+
+  useEffect(() => {
+    if (isHidden) return;
     const fromLogin = getSession("fromLogin");
 
     if (fromLogin === "true") {
@@ -44,7 +51,10 @@ export default function Footer() {
         clearTimeout(hideTimer);
       };
     }
-  }, [pathname]);
+  }, [pathname, isHidden]);
+
+  // メニューを表示しないページ
+  if (isHidden) return null;
 
   const manualClose = () => {
     setIsAnimating(false);
@@ -54,7 +64,7 @@ export default function Footer() {
   return (
     <>
       <footer>
-        <div>&copy; 2025, 2026 Swing Streak Jazz Orchestra</div>
+        <div suppressHydrationWarning>&copy; {currentYear} Swing Streak Jazz Orchestra</div>
         <div className="developed-by">Developed by Takumi Fujimoto</div>
         <button
           onClick={() => window.dispatchEvent(new Event("openChat"))}
