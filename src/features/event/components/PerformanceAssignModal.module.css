@@ -1,31 +1,44 @@
 .overlay {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.58);
+  background: rgba(15, 23, 42, 0.62);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 9500;
-  padding: 10px;
+  padding: 12px;
+  overscroll-behavior: contain;
 }
 
 .modal {
   background: #ffffff;
-  border-radius: 12px;
+  border-radius: 14px;
   width: 100%;
-  max-width: 860px;
-  max-height: 90vh;
+  max-width: 880px;
+  max-height: 90dvh;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28);
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.3);
   overflow: hidden;
-  animation: fadeInUp 0.18s ease-out;
+  animation: fadeInUp 0.16s ease-out;
+}
+
+@media (max-width: 600px) {
+  .overlay {
+    padding: 8px 6px;
+  }
+
+  .modal {
+    height: 92dvh;
+    max-height: 92dvh;
+    border-radius: 12px;
+  }
 }
 
 @keyframes fadeInUp {
   from {
     opacity: 0;
-    transform: translateY(14px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
@@ -33,13 +46,14 @@
   }
 }
 
+/* 1. ヘッダー */
 .header {
-  flex-shrink: 0;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px 16px;
+  padding: 11px 14px;
   background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
   color: #ffffff;
 }
@@ -48,7 +62,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   min-width: 0;
 }
@@ -60,7 +74,7 @@
 }
 
 .closeBtn {
-  background: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.2);
   border: none;
   color: #ffffff;
   width: 30px;
@@ -76,27 +90,35 @@
 }
 
 .closeBtn:hover {
-  background: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.32);
 }
 
-/* 複数本番イベント切替タブ */
+/* 2. 複数本番イベント切替タブ */
 .eventTabs {
-  flex-shrink: 0;
+  flex: 0 0 auto;
   display: flex;
+  align-items: center;
   gap: 6px;
   padding: 8px 12px;
   background: #f1f5f9;
   border-bottom: 1px solid #e2e8f0;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.eventTabs::-webkit-scrollbar {
+  display: none;
 }
 
 .eventTabBtn {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
-  border-radius: 18px;
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: 999px;
   border: 1px solid #cbd5e1;
   background: #ffffff;
   color: #334155;
@@ -104,8 +126,7 @@
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  flex-shrink: 0;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .eventTabBtn:hover {
@@ -129,56 +150,59 @@
 }
 
 .eventTabTitle {
-  max-width: 180px;
+  max-width: 170px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 14px;
+/* 3. 本番イベント概要バー（コンパクト固定） */
+.eventSummaryBar {
+  flex: 0 0 auto;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  padding: 10px 14px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
-.eventSummaryCard {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+@media (min-width: 640px) {
+  .eventSummaryBar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
 }
 
 .eventSummaryMeta {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
+  min-width: 0;
 }
 
 .eventDateText {
-  font-size: 12px;
+  font-size: 11.5px;
   color: #64748b;
   font-weight: 600;
 }
 
 .eventNameHeading {
   margin: 0;
-  font-size: 15.5px;
+  font-size: 14.5px;
   font-weight: 700;
   color: #0f172a;
-  line-height: 1.35;
+  line-height: 1.3;
   word-break: break-word;
 }
 
 .eventQuickLinks {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .quickLinkBtn,
@@ -186,11 +210,11 @@
 .quickLinkBtnYoutube {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
+  gap: 4px;
+  padding: 4px 9px;
   border-radius: 6px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 700;
   text-decoration: none;
   white-space: nowrap;
   transition: opacity 0.15s ease;
@@ -220,95 +244,141 @@
   opacity: 0.85;
 }
 
-/* セクション切替タブ */
+/* 4. 楽器パート（セクション）切替タブ：絶対に潰れない固定ピルバー */
 .sectionTabs {
+  flex: 0 0 auto;
   display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: #ffffff;
+  border-bottom: 1px solid #cbd5e1;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
-  white-space: nowrap;
-  border-bottom: 2px solid #e2e8f0;
-  background: #fcfcfc;
-  border-radius: 6px 6px 0 0;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.sectionTabs::-webkit-scrollbar {
+  display: none;
 }
 
 .sectionTabBtn {
-  background: none;
-  border: none;
-  border-bottom: 3px solid transparent;
-  padding: 9px 14px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
   font-size: 13px;
   font-weight: 700;
-  color: #64748b;
+  line-height: 1.2;
+  white-space: nowrap;
   cursor: pointer;
-  flex-shrink: 0;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .sectionTabBtn:hover {
-  color: #0284c7;
+  border-color: #38bdf8;
+  color: #0369a1;
+  background: #f0f9ff;
 }
 
 .sectionTabBtnActive {
-  color: #0284c7;
-  border-bottom-color: #0284c7;
-  background: #ffffff;
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(2, 132, 199, 0.25);
 }
 
-/* 譜割りテーブル（モバイルファースト：横スクロール + 曲名列固定 76px） */
-.tableWrapper {
+.sectionTabBtnActive:hover {
+  background: #0369a1;
+  border-color: #0369a1;
+  color: #ffffff;
+}
+
+/* 5. 単一スクロールビューポート（ガタつき・二重スクロールを完全排除） */
+.tableViewport {
+  flex: 1 1 auto;
+  min-height: 0;
   width: 100%;
-  overflow-x: auto;
+  overflow: auto;
   -webkit-overflow-scrolling: touch;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
+  overscroll-behavior: contain;
   background: #ffffff;
 }
 
+/* border-collapse: separate により sticky 列・ヘッダーの罫線ズレを完全防止 */
 .assignTable {
-  width: 100%;
-  border-collapse: collapse;
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 
 .assignTable thead th {
-  background: #e3f2fd;
-  border: 1px solid #bbdefb;
-  padding: 8px 6px;
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: #e0f2fe;
+  border-right: 1px solid #bae6fd;
+  border-bottom: 2px solid #7dd3fc;
+  padding: 8px 8px;
   font-size: 12px;
   font-weight: 700;
   text-align: center;
   white-space: nowrap;
-  color: #0f172a;
+  color: #0c4a6e;
+  line-height: 1.25;
+}
+
+.partColHeader {
+  min-width: 68px;
 }
 
 .songColHeader,
 .songColCell {
   position: sticky;
   left: 0;
-  background: #f1f8e9 !important;
-  border-right: 2px solid #aed581 !important;
-  text-align: left !important;
-  width: 82px;
+  width: 76px;
   min-width: 76px;
-  max-width: 90px;
-  padding: 6px 8px !important;
+  max-width: 76px;
+  text-align: left !important;
+  padding: 7px 8px !important;
   overflow: hidden;
   text-overflow: ellipsis;
+  border-right: 2px solid #94a3b8 !important;
+  box-shadow: 2px 0 6px -2px rgba(15, 23, 42, 0.14);
 }
 
 .songColHeader {
-  z-index: 3;
+  z-index: 6 !important;
+  background: #dcfce7 !important;
+  color: #14532d !important;
+  border-bottom: 2px solid #86efac !important;
 }
 
 .songColCell {
-  z-index: 2;
+  z-index: 3;
+  background: #f0fdf4;
+  border-bottom: 1px solid #cbd5e1;
 }
 
 @media (min-width: 640px) {
   .songColHeader,
   .songColCell {
     width: 128px;
-    max-width: 140px;
-    padding: 7px 12px !important;
+    min-width: 128px;
+    max-width: 128px;
+    padding: 8px 12px !important;
+  }
+
+  .partColHeader {
+    min-width: 82px;
   }
 }
 
@@ -324,8 +394,8 @@
   border: none;
   padding: 0;
   margin: 0;
-  color: #1976d2;
-  font-size: 12.5px;
+  color: #1d4ed8;
+  font-size: 12px;
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -335,52 +405,72 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 100%;
+  line-height: 1.3;
 }
 
 .songText {
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
   color: #1e293b;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 1.3;
 }
 
 .soloPendingTag {
   display: inline-block;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
   color: #b45309;
   background: #fef3c7;
-  border: 1px solid #fde68a;
+  border: 1px solid #fcd34d;
   border-radius: 4px;
   padding: 0 4px;
   width: fit-content;
+  line-height: 1.35;
 }
 
 .groupRow td {
   background: #f1f5f9;
   font-weight: 700;
-  font-size: 12.5px;
+  font-size: 12px;
   color: #334155;
   text-align: left;
-  padding: 7px 10px;
-  border-top: 2px solid #cbd5e1;
+  padding: 6px 10px;
+  border-top: 1px solid #cbd5e1;
   border-bottom: 1px solid #cbd5e1;
 }
 
-.assignTable tbody td {
-  border: 1px solid #e2e8f0;
-  padding: 6px 6px;
-  font-size: 12.5px;
+.groupLabelSticky {
+  position: sticky;
+  left: 10px;
+  display: inline-block;
   white-space: nowrap;
-  vertical-align: middle;
+}
+
+.songTr:nth-child(even) .assignCell:not(.meCell):not(.soloCell):not(.featureCell) {
+  background: #fafcff;
 }
 
 .assignCell {
+  border-right: 1px solid #e2e8f0;
+  border-bottom: 1px solid #e2e8f0;
+  padding: 7px 8px;
+  font-size: 12.5px;
+  white-space: nowrap;
+  vertical-align: middle;
   text-align: center;
   color: #1e293b;
-  min-width: 54px;
+  min-width: 68px;
+  background: #ffffff;
+}
+
+@media (min-width: 640px) {
+  .assignCell {
+    min-width: 82px;
+    padding: 8px 10px;
+  }
 }
 
 .cellInner {
@@ -389,65 +479,79 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
+  line-height: 1.25;
+}
+
+.memberName {
+  font-weight: 500;
+  color: #1e293b;
 }
 
 .meCell {
-  background-color: #ecfdf5;
+  background-color: #ecfdf5 !important;
 }
 
 .meName {
-  font-weight: 700;
+  font-weight: 800;
   color: #047857;
 }
 
 .soloCell {
-  background-color: #fefce8;
+  background-color: #fefce8 !important;
 }
 
 .featureCell {
-  background-color: #fdf2f8;
+  background-color: #fdf2f8 !important;
 }
 
 .soloBadge,
 .featBadge {
   font-size: 9.5px;
-  font-weight: 700;
-  padding: 0 4px;
+  font-weight: 800;
+  padding: 1px 5px;
   border-radius: 4px;
-  line-height: 1.4;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
 }
 
 .soloBadge {
-  background: #fef08a;
+  background: #fde047;
   color: #713f12;
 }
 
 .featBadge {
-  background: #fbcfe8;
+  background: #f9a8d4;
   color: #831843;
 }
 
 .unassignedColHeader {
   background: #f1f5f9 !important;
-  color: #64748b !important;
+  color: #475569 !important;
   border-left: 2px solid #cbd5e1 !important;
+  border-right: none !important;
+  border-bottom: 2px solid #cbd5e1 !important;
+  min-width: 72px;
 }
 
 .unassignedCell {
   background: #f8fafc;
   color: #64748b;
-  font-size: 11.5px !important;
+  font-size: 11.5px;
   text-align: left;
-  border-left: 2px solid #cbd5e1 !important;
+  padding: 7px 10px;
+  white-space: nowrap;
+  vertical-align: middle;
+  border-left: 2px solid #cbd5e1;
+  border-bottom: 1px solid #e2e8f0;
 }
 
-.tableHint {
-  margin: 0;
-  font-size: 11.5px;
-  color: #64748b;
-  display: flex;
-  align-items: center;
-  gap: 5px;
+/* フォールバック表示用スクロール領域 */
+.fallbackBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px;
+  background: #ffffff;
 }
 
 .emptyBox {
@@ -518,24 +622,45 @@
   min-width: 20px;
 }
 
+/* 6. フッター */
 .footer {
-  flex-shrink: 0;
-  padding: 10px 16px;
+  flex: 0 0 auto;
+  padding: 9px 14px;
   border-top: 1px solid #e2e8f0;
   background: #f8fafc;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (min-width: 640px) {
+  .footer {
+    flex-direction: row;
+    justify-content: space-between;
+  }
+}
+
+.tableHint {
+  margin: 0;
+  font-size: 11px;
+  color: #64748b;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-align: center;
 }
 
 .footerCloseBtn {
-  padding: 8px 28px;
+  padding: 7px 26px;
   border-radius: 8px;
   border: 1px solid #cbd5e1;
   background: #ffffff;
   color: #334155;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .footerCloseBtn:hover {

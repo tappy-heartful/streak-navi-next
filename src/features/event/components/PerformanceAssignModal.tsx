@@ -50,6 +50,16 @@ export function PerformanceAssignModal({
     setActiveEventId(targetId);
   }, [isOpen, initialEventId, performances]);
 
+  // モーダル表示中は背景ページのスクロールを固定（スマホでのガタつき・貫通スクロール防止）
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen]);
+
   // Esc キーで閉じる（譜面モーダルが開いている時は譜面モーダル側を優先）
   useEffect(() => {
     if (!isOpen) return;
@@ -137,6 +147,8 @@ export function PerformanceAssignModal({
       ? activeEvent.instrumentConfig[activeSectionId]
       : [];
 
+  const hasAssignTable = assignGroups.length > 0 && sectionIds.length > 0;
+
   return (
     <>
       <div
@@ -149,9 +161,10 @@ export function PerformanceAssignModal({
         }}
       >
         <div className={styles.modal}>
+          {/* 1. ヘッダー（固定） */}
           <div className={styles.header}>
             <div className={styles.headerTitleGroup}>
-              <i className="fa-solid fa-star" />
+              <i className="fa-solid fa-star" aria-hidden="true" />
               <span className={styles.headerTitle}>本番セトリ・譜割り</span>
             </div>
             <button
@@ -164,7 +177,7 @@ export function PerformanceAssignModal({
             </button>
           </div>
 
-          {/* 複数の本番イベントがある場合は切替タブを表示 */}
+          {/* 2. 複数本番イベント切替タブ（固定・縮小しない） */}
           {performances.length > 1 && (
             <div className={styles.eventTabs} role="tablist" aria-label="本番イベント切替">
               {performances.map(perf => {
@@ -186,59 +199,82 @@ export function PerformanceAssignModal({
             </div>
           )}
 
-          <div className={styles.body}>
-            {/* 選択中の本番イベント情報 */}
-            <div className={styles.eventSummaryCard}>
-              <div className={styles.eventSummaryMeta}>
-                <span className={styles.eventDateText}>
-                  <i className="fa-regular fa-calendar" />{" "}
-                  {activeEvent.date ? getDayOfWeek(activeEvent.date) : "日付未定"}
-                </span>
-                <h3 className={styles.eventNameHeading}>{activeEvent.title}</h3>
-              </div>
-              <div className={styles.eventQuickLinks}>
+          {/* 3. 本番イベント概要バー（コンパクト固定・縮小しない） */}
+          <div className={styles.eventSummaryBar}>
+            <div className={styles.eventSummaryMeta}>
+              <span className={styles.eventDateText}>
+                <i className="fa-regular fa-calendar" aria-hidden="true" />{" "}
+                {activeEvent.date ? getDayOfWeek(activeEvent.date) : "日付未定"}
+              </span>
+              <h3 className={styles.eventNameHeading}>{activeEvent.title}</h3>
+            </div>
+            <div className={styles.eventQuickLinks}>
+              <Link
+                prefetch={false}
+                href={`/event/confirm?eventId=${activeEvent.id}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={styles.quickLinkBtn}
+              >
+                <i className="fa-solid fa-calendar-days" aria-hidden="true" /> 本番詳細
+              </Link>
+              {activeEvent.allowAssign && (
                 <Link
                   prefetch={false}
-                  href={`/event/confirm?eventId=${activeEvent.id}`}
+                  href={`/assign/confirm?eventId=${activeEvent.id}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={styles.quickLinkBtn}
+                  className={styles.quickLinkBtnPrimary}
                 >
-                  <i className="fa-solid fa-calendar-days" /> 本番詳細
+                  <i className="fa-solid fa-people-group" aria-hidden="true" /> 譜割り画面
                 </Link>
-                {activeEvent.allowAssign && (
-                  <Link
-                    prefetch={false}
-                    href={`/assign/confirm?eventId=${activeEvent.id}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={styles.quickLinkBtnPrimary}
-                  >
-                    <i className="fa-solid fa-people-group" /> 譜割り画面
-                  </Link>
-                )}
-                {playlistUrl && (
-                  <a
-                    href={playlistUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={styles.quickLinkBtnYoutube}
-                  >
-                    <i className="fa-brands fa-youtube" /> 参考音源
-                  </a>
-                )}
-              </div>
+              )}
+              {playlistUrl && (
+                <a
+                  href={playlistUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.quickLinkBtnYoutube}
+                >
+                  <i className="fa-brands fa-youtube" aria-hidden="true" /> 参考音源
+                </a>
+              )}
             </div>
+          </div>
 
-            {assignGroups.length === 0 ? (
+          {/* 4. パート（楽器セクション）切替タブ（固定・絶対に潰れない） */}
+          {hasAssignTable && (
+            <div className={styles.sectionTabs} role="tablist" aria-label="パート切替">
+              {sectionIds.map(secId => {
+                const isActive = activeSectionId === secId;
+                return (
+                  <button
+                    key={secId}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    className={`${styles.sectionTabBtn} ${isActive ? styles.sectionTabBtnActive : ""}`}
+                    onClick={() => setActiveSectionId(secId)}
+                  >
+                    {sectionsMap[secId] || secId}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* 5. メインコンテンツ領域（単一スクロール領域でガタつき防止） */}
+          {assignGroups.length === 0 ? (
+            <div className={styles.fallbackBody}>
               <div className={styles.emptyBox}>
                 この本番イベントにはまだセットリストが登録されていません。
               </div>
-            ) : sectionIds.length === 0 ? (
-              /* 楽器構成・譜割り未設定時でもセットリストは閲覧できるように表示 */
+            </div>
+          ) : sectionIds.length === 0 ? (
+            <div className={styles.fallbackBody}>
               <div className={styles.setlistFallbackBox}>
                 <p className={styles.fallbackNotice}>
-                  <i className="fa-solid fa-circle-info" /> 楽器構成・譜割りはまだ登録されていません。セットリストのみ表示しています。
+                  <i className="fa-solid fa-circle-info" aria-hidden="true" /> 楽器構成・譜割りはまだ登録されていません。セットリストのみ表示しています。
                 </p>
                 {assignGroups.map((group, gIdx) => (
                   <div key={gIdx} className={styles.fallbackGroup}>
@@ -264,112 +300,97 @@ export function PerformanceAssignModal({
                   </div>
                 ))}
               </div>
-            ) : (
-              <>
-                {/* セクション切替タブ */}
-                <div className={styles.sectionTabs} role="tablist" aria-label="パート切替">
-                  {sectionIds.map(secId => {
-                    const isActive = activeSectionId === secId;
-                    return (
-                      <button
-                        key={secId}
-                        type="button"
-                        role="tab"
-                        aria-selected={isActive}
-                        className={`${styles.sectionTabBtn} ${isActive ? styles.sectionTabBtnActive : ""}`}
-                        onClick={() => setActiveSectionId(secId)}
-                      >
-                        {sectionsMap[secId] || secId}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* 譜割りテーブル（モバイル横スクロール対応・曲名列固定） */}
-                <div className={styles.tableWrapper}>
-                  <table className={styles.assignTable}>
-                    <thead>
-                      <tr>
-                        <th className={styles.songColHeader}>曲名</th>
-                        {activeParts.map(p => (
-                          <th key={p.partName}>{p.partName}</th>
-                        ))}
-                        <th className={styles.unassignedColHeader}>控え</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {assignGroups.map((group, gIdx) => (
-                        <React.Fragment key={gIdx}>
-                          {group.title && (
-                            <tr className={styles.groupRow}>
-                              <td colSpan={activeParts.length + 2}>{group.title}</td>
-                            </tr>
-                          )}
-                          {group.songs.map((song, sIdx) => (
-                            <tr key={`${song.songId}_${sIdx}`}>
-                              <td className={styles.songColCell}>
-                                <div className={styles.songCellInner}>
-                                  {song.score ? (
-                                    <button
-                                      type="button"
-                                      className={styles.songLinkBtn}
-                                      onClick={() => setSelectedScoreForModal(song.score!)}
-                                      title={`${song.songTitle}の譜面一覧を表示`}
-                                    >
-                                      {song.songAbbreviation}
-                                    </button>
-                                  ) : (
-                                    <span className={styles.songText}>{song.songAbbreviation}</span>
-                                  )}
-                                  {song.isSoloPending && (
-                                    <span className={styles.soloPendingTag}>
-                                      {song.requiredSoloCount > 1 && song.assignedSoloCount > 0
-                                        ? `Solo未定(${song.assignedSoloCount}/${song.requiredSoloCount})`
-                                        : "Solo未定"}
-                                    </span>
-                                  )}
+            </div>
+          ) : (
+            <div className={styles.tableViewport}>
+              <table className={styles.assignTable}>
+                <thead>
+                  <tr>
+                    <th className={styles.songColHeader}>曲名</th>
+                    {activeParts.map(p => (
+                      <th key={p.partName} className={styles.partColHeader}>
+                        {p.partName}
+                      </th>
+                    ))}
+                    <th className={styles.unassignedColHeader}>控え</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {assignGroups.map((group, gIdx) => (
+                    <React.Fragment key={gIdx}>
+                      {group.title && (
+                        <tr className={styles.groupRow}>
+                          <td colSpan={activeParts.length + 2}>
+                            <span className={styles.groupLabelSticky}>{group.title}</span>
+                          </td>
+                        </tr>
+                      )}
+                      {group.songs.map((song, sIdx) => (
+                        <tr key={`${song.songId}_${sIdx}`} className={styles.songTr}>
+                          <td className={styles.songColCell}>
+                            <div className={styles.songCellInner}>
+                              {song.score ? (
+                                <button
+                                  type="button"
+                                  className={styles.songLinkBtn}
+                                  onClick={() => setSelectedScoreForModal(song.score!)}
+                                  title={`${song.songTitle}の譜面一覧を表示`}
+                                >
+                                  {song.songAbbreviation}
+                                </button>
+                              ) : (
+                                <span className={styles.songText}>{song.songAbbreviation}</span>
+                              )}
+                              {song.isSoloPending && (
+                                <span className={styles.soloPendingTag}>
+                                  {song.requiredSoloCount > 1 && song.assignedSoloCount > 0
+                                    ? `Solo未定(${song.assignedSoloCount}/${song.requiredSoloCount})`
+                                    : "Solo未定"}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          {song.parts.map(cell => {
+                            const highlightClass = cell.isFeature
+                              ? styles.featureCell
+                              : cell.isSolo
+                              ? styles.soloCell
+                              : cell.isMe
+                              ? styles.meCell
+                              : "";
+                            return (
+                              <td
+                                key={cell.partName}
+                                className={`${styles.assignCell} ${highlightClass}`}
+                              >
+                                <div className={styles.cellInner}>
+                                  {cell.isFeature && <span className={styles.featBadge}>Feat</span>}
+                                  {cell.isSolo && <span className={styles.soloBadge}>Solo</span>}
+                                  <span className={cell.isMe ? styles.meName : styles.memberName}>
+                                    {cell.assigneeName}
+                                  </span>
                                 </div>
                               </td>
-                              {song.parts.map(cell => {
-                                const highlightClass = cell.isFeature
-                                  ? styles.featureCell
-                                  : cell.isSolo
-                                  ? styles.soloCell
-                                  : cell.isMe
-                                  ? styles.meCell
-                                  : "";
-                                return (
-                                  <td
-                                    key={cell.partName}
-                                    className={`${styles.assignCell} ${highlightClass}`}
-                                  >
-                                    <div className={styles.cellInner}>
-                                      {cell.isFeature && <span className={styles.featBadge}>Feat</span>}
-                                      {cell.isSolo && <span className={styles.soloBadge}>Solo</span>}
-                                      <span className={cell.isMe ? styles.meName : undefined}>
-                                        {cell.assigneeName}
-                                      </span>
-                                    </div>
-                                  </td>
-                                );
-                              })}
-                              <td className={styles.unassignedCell}>{song.unassignedNames}</td>
-                            </tr>
-                          ))}
-                        </React.Fragment>
+                            );
+                          })}
+                          <td className={styles.unassignedCell}>{song.unassignedNames}</td>
+                        </tr>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
+                    </React.Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
-                <p className={styles.tableHint}>
-                  <i className="fa-solid fa-hand-pointer" /> 曲名をタップすると譜面・参考音源を確認できます。表は左右にスクロールできます。
-                </p>
-              </>
-            )}
-          </div>
-
+          {/* 6. フッター（固定） */}
           <div className={styles.footer}>
+            {hasAssignTable && (
+              <p className={styles.tableHint}>
+                <i className="fa-solid fa-hand-pointer" aria-hidden="true" />
+                <span>曲名タップで譜面確認／表は上下左右にスクロール可能</span>
+              </p>
+            )}
             <button type="button" className={styles.footerCloseBtn} onClick={onClose}>
               閉じる
             </button>
