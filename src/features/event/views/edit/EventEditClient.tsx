@@ -10,6 +10,10 @@ import { Modal } from "@/src/components/Modal";
 import { Event, Score, Section, Instrument, Studio, SetlistGroup, InstrumentPart, Prefecture, Municipality, EventSoloSection, EventFeature } from "@/src/lib/firestore/types";
 import { addEvent, updateEvent } from "@/src/features/event/api/event-client-service";
 import { extractSoloSectionsFromScores, getEffectiveSoloSections, normalizeSoloCount } from "@/src/features/assign/lib/solo-utils";
+import {
+  PerformanceEventCandidate,
+  normalizeTargetPerformanceEventIds,
+} from "@/src/features/event/lib/performance-link-utils";
 import { showDialog, showSpinner, hideSpinner, dotDateToHyphen, hyphenDateToDot, format } from "@/src/lib/functions";
 import { SetlistEdit } from "@/src/components/Setlist/SetlistEdit";
 import { collection, getDocs } from "firebase/firestore";
@@ -27,6 +31,7 @@ type Props = {
   sections: Section[];
   instruments: Instrument[];
   prefectures: Prefecture[];
+  performanceEvents: PerformanceEventCandidate[];
   initialDate?: string;
 };
 
@@ -50,7 +55,7 @@ function defaultDates() {
   };
 }
 
-export function EventEditClient({ mode, eventId, initialEvent, initialType, scores, sections, instruments, prefectures, initialDate }: Props) {
+export function EventEditClient({ mode, eventId, initialEvent, initialType, scores, sections, instruments, prefectures, performanceEvents, initialDate }: Props) {
   const router = useRouter();
   const { userData, isAdmin, loading } = useAuth();
   const { setBreadcrumbs } = useBreadcrumb();
@@ -99,6 +104,10 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
   const [rent, setRent] = useState(initialEvent?.rent || "");
   const [other, setOther] = useState(initialEvent?.other || "");
   const [allowAssign, setAllowAssign] = useState(initialEvent?.allowAssign ?? false);
+  const [targetPerformanceEventIds, setTargetPerformanceEventIds] = useState<string[]>(
+    initialEvent?.targetPerformanceEventIds || []
+  );
+  const [performanceSearch, setPerformanceSearch] = useState("");
   const [isVenueReserved, setIsVenueReserved] = useState(initialEvent?.isVenueReserved ?? false);
 
   const [setlistGroups, setSetlistGroups] = useState<SetlistGroup[]>(
@@ -363,6 +372,35 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
     return Array.from(partSet);
   }, [instrumentConfig]);
 
+  // 紐づけ候補の本番イベント一覧（編集時は自分自身を除外）
+  const availablePerformanceEvents = React.useMemo(() => {
+    const selfId = isEdit ? eventId : undefined;
+    return performanceEvents.filter(ev => ev.id !== selfId);
+  }, [performanceEvents, isEdit, eventId]);
+
+  const filteredPerformanceEvents = React.useMemo(() => {
+    const q = performanceSearch.trim().toLowerCase();
+    if (!q) return availablePerformanceEvents;
+    return availablePerformanceEvents.filter(ev =>
+      `${ev.date} ${ev.title}`.toLowerCase().includes(q)
+    );
+  }, [availablePerformanceEvents, performanceSearch]);
+
+  const selectedPerformanceEvents = React.useMemo(() => {
+    const map = new Map(availablePerformanceEvents.map(ev => [ev.id, ev]));
+    return targetPerformanceEventIds
+      .map(id => map.get(id))
+      .filter((ev): ev is PerformanceEventCandidate => Boolean(ev));
+  }, [availablePerformanceEvents, targetPerformanceEventIds]);
+
+  const togglePerformanceEvent = (targetId: string) => {
+    setTargetPerformanceEventIds(prev =>
+      prev.includes(targetId)
+        ? prev.filter(id => id !== targetId)
+        : [...prev, targetId]
+    );
+  };
+
   // ---- Instrument config helpers ----
 
   const addPart = (sectionIdx: number) => {
@@ -567,6 +605,11 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
       rent,
       other,
       allowAssign,
+      targetPerformanceEventIds: normalizeTargetPerformanceEventIds(
+        targetPerformanceEventIds,
+        allowAssign,
+        isEdit ? eventId : undefined
+      ),
       setlist,
       instrumentConfig: instrConfig,
       soloSections: allowAssign
@@ -966,6 +1009,84 @@ export function EventEditClient({ mode, eventId, initialEvent, initialType, scor
             </label>
           </div>
         </div>
+
+        {/* 対象の本番イベント（譜割り登録を受け付けないイベントのみ・任意・複数選択） */}
+        {!allowAssign && (
+          <div className={`form-group ${styles.performanceLinkBox}`}>
+            <label className={styles.performanceLinkLabel}>
+              <i className="fa-solid fa-star" /> 対象の本番イベント（任意・複数選択可）
+            </label>
+            <p className={styles.performanceLinkHint}>
+              この練習などで対象となる本番イベントを選択すると、イベント確認画面で本番のセットリストと譜割り（誰が何吹くか）をモーダルで確認できるようになります。
+            </p>
+
+            {selectedPerformanceEvents.length > 0 && (
+              <div className={styles.selectedPerformanceChips}>
+                {selectedPerformanceEvents.map(ev => (
+                  <span key={ev.id} className={styles.selectedPerformanceChip}>
+                    <span className={styles.chipText}>
+                      {ev.date ? `${ev.date} ` : ""}
+                      {ev.title}
+                    </span>
+                    <button
+                      type="button"
+                      className={styles.chipRemoveBtn}
+                      onClick={() => togglePerformanceEvent(ev.id)}
+                      aria-label={`${ev.title}の選択を解除`}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {availablePerformanceEvents.length === 0 ? (
+              <p className={styles.performanceEmptyText}>
+                選択可能な本番イベント（譜割り登録を受け付けるイベント）がまだありません。
+              </p>
+            ) : (
+              <>
+                <input
+                  type="text"
+                  className={styles.performanceSearchInput}
+                  value={performanceSearch}
+                  onChange={e => setPerformanceSearch(e.target.value)}
+                  placeholder="本番イベントをタイトルや日付で絞り込み..."
+                />
+                <div className={styles.performanceCandidateList}>
+                  {filteredPerformanceEvents.length === 0 ? (
+                    <p className={styles.performanceEmptyText}>条件に一致する本番イベントがありません。</p>
+                  ) : (
+                    filteredPerformanceEvents.map(ev => {
+                      const checked = targetPerformanceEventIds.includes(ev.id);
+                      return (
+                        <label
+                          key={ev.id}
+                          className={`${styles.performanceCandidateRow} ${checked ? styles.performanceCandidateChecked : ""}`}
+                        >
+                          <input
+                            type="checkbox"
+                            className={styles.checkboxInput}
+                            checked={checked}
+                            onChange={() => togglePerformanceEvent(ev.id)}
+                          />
+                          <div className={styles.performanceCandidateInfo}>
+                            <span className={styles.performanceCandidateTitle}>{ev.title}</span>
+                            <div className={styles.performanceCandidateMeta}>
+                              <span>{ev.date || "日付未定"}</span>
+                              <span className={styles.performanceSongCountBadge}>{ev.songCount}曲</span>
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        )}
 
         {/* 楽器構成 */}
         {allowAssign && (

@@ -512,3 +512,99 @@
 .linkModalCreateLink:hover {
   text-decoration: underline;
 }
+
+/* 対象の本番イベント（セトリ・譜割りモーダル起動カード） */
+.linkedPerformanceList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.linkedPerformanceCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background: linear-gradient(135deg, #f0f9ff 0%, #ffffff 100%);
+  border: 1px solid #bae6fd;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(2, 132, 199, 0.08);
+}
+
+.linkedPerformanceInfo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.linkedPerformanceMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.linkedPerformanceDate {
+  font-size: 12px;
+  font-weight: 600;
+  color: #0369a1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.linkedPerformanceSongBadge {
+  font-size: 11px;
+  font-weight: 700;
+  color: #334155;
+  background: #e2e8f0;
+  padding: 1px 7px;
+  border-radius: 10px;
+}
+
+.linkedPerformanceTitle {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #0f172a;
+  word-break: break-word;
+}
+
+.linkedPerformanceOpenBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: none;
+  border-radius: 8px;
+  background: #0284c7;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.linkedPerformanceOpenBtn:hover {
+  background: #0369a1;
+}
+
+.linkedPerformanceOpenBtn:active {
+  transform: scale(0.98);
+}
+
+@media (max-width: 520px) {
+  .linkedPerformanceCard {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .linkedPerformanceOpenBtn {
+    width: 100%;
+  }
+}

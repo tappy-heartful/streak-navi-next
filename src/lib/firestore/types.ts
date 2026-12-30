@@ -367,6 +367,8 @@ export interface Event {
   rent?: string;
   other?: string;
   allowAssign?: boolean;
+  /** 譜割り登録を受け付けないイベント（練習など）に紐づける本番イベントID一覧（任意・複数選択可） */
+  targetPerformanceEventIds?: string[];
   setlist?: SetlistGroup[];
   instrumentConfig?: Record<string, InstrumentPart[]>;
   soloSections?: EventSoloSection[];

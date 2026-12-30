@@ -9,6 +9,7 @@ import {
   getPrefecturesServer,
 } from "@/src/features/users/api/user-server-actions";
 import {
+  Assign,
   Event,
   EventAttendanceAnswer,
   EventAdjustAnswer,
@@ -23,7 +24,12 @@ import {
   SoloAssignment,
 } from "@/src/lib/firestore/types";
 import { getRecordingsServer } from "@/src/features/recording/api/recording-server-actions";
-import { getEventSolos } from "@/src/features/assign/api/assign-server-actions";
+import { getAssignsByEvent, getEventSolos } from "@/src/features/assign/api/assign-server-actions";
+import { format } from "@/src/lib/functions";
+import {
+  PerformanceEventCandidate,
+  sortPerformanceEventCandidates,
+} from "@/src/features/event/lib/performance-link-utils";
 
 function toEventDoc(doc: FirebaseFirestore.DocumentSnapshot): Event {
   const d = doc.data()!;
@@ -56,6 +62,9 @@ function toEventDoc(doc: FirebaseFirestore.DocumentSnapshot): Event {
     rent: d.rent || "",
     other: d.other || "",
     allowAssign: d.allowAssign ?? false,
+    targetPerformanceEventIds: Array.isArray(d.targetPerformanceEventIds)
+      ? d.targetPerformanceEventIds.filter((id: unknown): id is string => typeof id === "string" && id.trim().length > 0)
+      : [],
     setlist: d.setlist || [],
     instrumentConfig: d.instrumentConfig || {},
     ...(Array.isArray(d.soloSections)
@@ -93,6 +102,12 @@ export async function fetchEvent(id: string): Promise<Event | null> {
   return toEventDoc(doc);
 }
 
+export type LinkedPerformanceEventData = {
+  event: Event;
+  assigns: Assign[];
+  eventSolos: SoloAssignment[];
+};
+
 export type EventConfirmData = {
   event: Event;
   answers: (EventAttendanceAnswer | EventAdjustAnswer)[];
@@ -100,12 +115,14 @@ export type EventConfirmData = {
   adjustAnswers: EventAdjustAnswer[];
   usersMap: Record<string, User>;
   sectionsMap: Record<string, string>; // sectionId → name
+  instrumentsMap: Record<string, Instrument>;
   scoresMap: Record<string, Score>;
   attendanceStatuses: AttendanceStatus[];
   adjustStatuses: EventAdjustStatus[];
   recordings: Recording[];
   allRecordings: Recording[];
   eventSolos: SoloAssignment[];
+  linkedPerformanceEvents: LinkedPerformanceEventData[];
   allUserUids: string[];
   prefectureName?: string;
   municipalityName?: string;
@@ -118,14 +135,44 @@ export async function fetchEventConfirmData(eventId: string): Promise<EventConfi
 
   const isSchedule = event.attendanceType === "schedule";
 
-  // セットリスト、ソロ、およびフィーチャーに含まれる曲IDのみを抽出（全譜面取得を防止）
+  // 譜割りを受け付けないイベントに紐づいた本番イベント一覧（設定順を維持）を取得
+  const linkedTargetIds = !event.allowAssign
+    ? Array.from(new Set((event.targetPerformanceEventIds || []).filter(id => id && id !== eventId)))
+    : [];
+
+  const linkedPerformanceEvents: LinkedPerformanceEventData[] =
+    linkedTargetIds.length > 0
+      ? (
+          await Promise.all(
+            linkedTargetIds.map(async perfId => {
+              const perfDoc = await adminDb.collection("events").doc(perfId).get();
+              if (!perfDoc.exists) return null;
+              const perfEvent = toEventDoc(perfDoc);
+              const [perfAssigns, perfSolos] = await Promise.all([
+                getAssignsByEvent(perfId),
+                getEventSolos(perfId),
+              ]);
+              return {
+                event: perfEvent,
+                assigns: perfAssigns,
+                eventSolos: perfSolos,
+              };
+            })
+          )
+        ).filter((item): item is LinkedPerformanceEventData => item !== null)
+      : [];
+
+  // セットリスト、ソロ、フィーチャー（本番紐づけイベント分も含む）に含まれる曲IDのみを抽出（全譜面取得を防止）
+  const allRelatedEvents = [event, ...linkedPerformanceEvents.map(item => item.event)];
   const targetScoreIds = Array.from(
-    new Set([
-      ...(event.setlist || []).flatMap((item: { songIds?: string[] }) => item.songIds || []),
-      ...(event.soloSections || []).map(s => s.songId),
-      ...(event.solos || []).map(s => s.songId),
-      ...(event.features || []).map(f => f.songId),
-    ])
+    new Set(
+      allRelatedEvents.flatMap(ev => [
+        ...(ev.setlist || []).flatMap((item: { songIds?: string[] }) => item.songIds || []),
+        ...(ev.soloSections || []).map(s => s.songId),
+        ...(ev.solos || []).map(s => s.songId),
+        ...(ev.features || []).map(f => f.songId),
+      ])
+    )
   ).filter(Boolean) as string[];
 
   const fetchScoresPromise = async (): Promise<FirebaseFirestore.DocumentSnapshot[]> => {
@@ -154,6 +201,7 @@ export async function fetchEventConfirmData(eventId: string): Promise<EventConfi
     adjustAnswersSnap,
     usersSnap,
     sectionsList,
+    instrumentsList,
     scoresDocs,
     attendanceStatuses,
     adjustStatuses,
@@ -164,6 +212,7 @@ export async function fetchEventConfirmData(eventId: string): Promise<EventConfi
     adminDb.collection("eventAdjustAnswers").where("eventId", "==", eventId).get(),
     adminDb.collection("users").get(),
     getSectionsServer(),
+    getInstrumentsServer(),
     fetchScoresPromise(),
     getAttendanceStatusesServer(),
     getEventAdjustStatusesServer(),
@@ -208,6 +257,7 @@ export async function fetchEventConfirmData(eventId: string): Promise<EventConfi
     usersMap[d.id] = {
       id: d.id,
       displayName: data.displayName || "",
+      abbreviation: data.abbreviation || "",
       pictureUrl: data.pictureUrl || "",
       sectionId: data.sectionId || "",
     };
@@ -222,6 +272,11 @@ export async function fetchEventConfirmData(eventId: string): Promise<EventConfi
       sectionsMap[s.id] = s.name || "";
     });
 
+  const instrumentsMap: Record<string, Instrument> = {};
+  instrumentsList.forEach(inst => {
+    instrumentsMap[inst.id] = inst;
+  });
+
   const scoresMap: Record<string, Score> = {};
   scoresDocs.forEach(d => {
     const sd = d.data();
@@ -233,6 +288,7 @@ export async function fetchEventConfirmData(eventId: string): Promise<EventConfi
       scoreUrl: sd.scoreUrl || "",
       files: sd.files || [],
       referenceTrack: sd.referenceTrack || "",
+      youtubeId: sd.youtubeId || "",
     } as Score;
   });
 
@@ -262,12 +318,14 @@ export async function fetchEventConfirmData(eventId: string): Promise<EventConfi
     adjustAnswers,
     usersMap,
     sectionsMap,
+    instrumentsMap,
     scoresMap,
     attendanceStatuses,
     adjustStatuses,
     recordings,
     allRecordings,
     eventSolos,
+    linkedPerformanceEvents,
     allUserUids,
     prefectureName,
     municipalityName,
@@ -308,14 +366,16 @@ export type EventEditData = {
   sections: Section[];
   instruments: Instrument[];
   prefectures: Prefecture[];
+  performanceEvents: PerformanceEventCandidate[];
 };
 
 export async function fetchEventEditData(): Promise<EventEditData> {
-  const [scoresSnap, sections, instruments, prefectures] = await Promise.all([
+  const [scoresSnap, sections, instruments, prefectures, perfEventsSnap] = await Promise.all([
     adminDb.collection("scores").orderBy("title", "asc").get(),
     getSectionsServer(),
     getInstrumentsServer(),
     getPrefecturesServer(),
+    adminDb.collection("events").where("allowAssign", "==", true).get(),
   ]);
 
   const scores: Score[] = scoresSnap.docs.map(d => {
@@ -333,7 +393,13 @@ export async function fetchEventEditData(): Promise<EventEditData> {
     };
   }) as Score[];
 
-  return { scores, sections, instruments, prefectures };
+  const todayStr = format(new Date(), "yyyy.MM.dd");
+  const performanceEvents = sortPerformanceEventCandidates(
+    perfEventsSnap.docs.map(toEventDoc),
+    todayStr
+  );
+
+  return { scores, sections, instruments, prefectures, performanceEvents };
 }
 
 export async function fetchAttendanceAnswerPageData(eventId: string): Promise<{

@@ -37,7 +37,7 @@ export default async function EventEditPage({
     notFound();
   }
 
-  const { scores, sections, instruments, prefectures } = editData;
+  const { scores, sections, instruments, prefectures, performanceEvents } = editData;
 
   return (
     <EventEditClient
@@ -49,6 +49,7 @@ export default async function EventEditPage({
       sections={sections}
       instruments={instruments}
       prefectures={prefectures}
+      performanceEvents={performanceEvents}
       initialDate={date}
     />
   );

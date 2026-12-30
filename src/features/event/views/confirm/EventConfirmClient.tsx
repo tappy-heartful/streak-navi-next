@@ -43,6 +43,7 @@ import { getEffectiveSoloSections, buildSoloAssignmentsMap, normalizeSoloCount }
 import { SetlistConfirm } from "@/src/components/Setlist/SetlistConfirm";
 import { NotificationScheduleCard } from "@/src/components/Common/NotificationScheduleCard";
 import { ScheduledNotificationItem } from "@/src/features/app-settings/lib/notification-schedule";
+import { PerformanceAssignModal } from "@/src/features/event/components/PerformanceAssignModal";
 import styles from "./EventConfirm.module.css";
 
 type Props = {
@@ -62,7 +63,7 @@ export function EventConfirmClient({ eventId, data, notificationSchedule }: Prop
   const { userData, isAdmin } = useAuth();
   const uid = userData?.id;
 
-  const { event, answers, attendanceAnswers: attendanceAnswersProp, adjustAnswers: adjustAnswersProp, usersMap, sectionsMap, scoresMap, attendanceStatuses, adjustStatuses, recordings: initialRecordings, allRecordings: initialAllRecordings, eventSolos, allUserUids, prefectureName, municipalityName } = data;
+  const { event, answers, attendanceAnswers: attendanceAnswersProp, adjustAnswers: adjustAnswersProp, usersMap, sectionsMap, instrumentsMap, scoresMap, attendanceStatuses, adjustStatuses, recordings: initialRecordings, allRecordings: initialAllRecordings, eventSolos, linkedPerformanceEvents, allUserUids, prefectureName, municipalityName } = data;
 
   const [recordings, setRecordings] = useState<Recording[]>(initialRecordings);
   const [allRecordings, setAllRecordings] = useState<Recording[]>(initialAllRecordings);
@@ -71,6 +72,7 @@ export function EventConfirmClient({ eventId, data, notificationSchedule }: Prop
   const [modalContent, setModalContent] = useState<React.ReactNode>(null);
   const [recordingModalOpen, setRecordingModalOpen] = useState(false);
   const [recordingSearch, setRecordingSearch] = useState("");
+  const [performanceModalEventId, setPerformanceModalEventId] = useState<string | null>(null);
 
   const isRecordingAdmin = Boolean(userData?.isSystemAdmin || userData?.isRecordingAdmin);
   const canManageAnyRecording = isAdmin || isRecordingAdmin;
@@ -684,6 +686,41 @@ export function EventConfirmClient({ eventId, data, notificationSchedule }: Prop
           </div>
         )}
 
+        {/* 対象の本番イベント（譜割り登録を受け付けないイベント用：本番のセトリ・譜割りを別モーダル表示） */}
+        {!event.allowAssign && linkedPerformanceEvents && linkedPerformanceEvents.length > 0 && (
+          <div className="form-group">
+            <label className="label-title">対象の本番イベント（セトリ・譜割り）</label>
+            <div className={styles.linkedPerformanceList}>
+              {linkedPerformanceEvents.map(perf => {
+                const songCount = Array.from(
+                  new Set((perf.event.setlist || []).flatMap(g => g.songIds || []).filter(Boolean))
+                ).length;
+                return (
+                  <div key={perf.event.id} className={styles.linkedPerformanceCard}>
+                    <div className={styles.linkedPerformanceInfo}>
+                      <div className={styles.linkedPerformanceMeta}>
+                        <span className={styles.linkedPerformanceDate}>
+                          <i className="fa-regular fa-calendar" />{" "}
+                          {perf.event.date ? getDayOfWeek(perf.event.date) : "日付未定"}
+                        </span>
+                        <span className={styles.linkedPerformanceSongBadge}>{songCount}曲</span>
+                      </div>
+                      <div className={styles.linkedPerformanceTitle}>{perf.event.title}</div>
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.linkedPerformanceOpenBtn}
+                      onClick={() => setPerformanceModalEventId(perf.event.id)}
+                    >
+                      <i className="fa-solid fa-music" /> セトリ・譜割りを見る
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* タイムスケジュール */}
         <DisplayField label="タイムスケジュール" preWrap>{event.schedule || ""}</DisplayField>
 
@@ -1110,6 +1147,20 @@ export function EventConfirmClient({ eventId, data, notificationSchedule }: Prop
               </div>
             </div>
           </Modal>
+        )}
+        {performanceModalEventId && linkedPerformanceEvents && linkedPerformanceEvents.length > 0 && (
+          <PerformanceAssignModal
+            isOpen={Boolean(performanceModalEventId)}
+            onClose={() => setPerformanceModalEventId(null)}
+            performances={linkedPerformanceEvents}
+            initialEventId={performanceModalEventId}
+            sectionsMap={sectionsMap}
+            instrumentsMap={instrumentsMap || {}}
+            scoresMap={scoresMap}
+            usersMap={usersMap}
+            currentUserId={uid}
+            currentUserSectionId={uid ? usersMap[uid]?.sectionId || userData?.sectionId : userData?.sectionId}
+          />
         )}
       </AnswerConfirmLayout>
     </BaseLayout>
